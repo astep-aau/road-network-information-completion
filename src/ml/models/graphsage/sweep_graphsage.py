@@ -20,28 +20,33 @@ import io
 import os
 
 from src.ml import config
+from src.ml.class_weights import compute_class_weights
+from src.ml.data.road_graph_builder import ROAD_CLASSES
 from src.ml.evaluation import evaluate, summarize_runs
 from src.ml.models.graphsage import graphsage_config as sage_config
 from src.ml.models.graphsage.train_graphsage import prepare_data, train_graphsage
 
 # The settings to retest and the values to try for each, swept in this order. Every key must be the name of a setting
-# in graphsage_config.py. The search starts from the values in graphsage_config.py. Settings that are not listed keep
-# their value from graphsage_config.py.
-# Learning rate goes first, because it decides how far the model gets in config.EPOCHS epochs and so changes what the
-# other settings look like. CLASS_WEIGHT_POWER is not here: it is in src/ml/config.py and shared with the other models.
-# 0.001 and 512 were added for the sweep of 26 Nov 2026 (see graphsage_config.py): group hiding makes GROUPS weight
-# updates per epoch instead of 1, so a lower learning rate might have been better, and 256 was the largest hidden size
-# tried before.
+# in graphsage_config.py, or CLASS_WEIGHT_POWER, which is in src/ml/config.py (see _settings_module). The search starts
+# from the current values in those files. Settings that are not listed keep their value.
+# This is the follow-up to the sweep of 26 Nov 2026 (see graphsage_config.py). That sweep found that every form of
+# regularisation lowered the score and that the largest hidden size (512) won while still improving at epoch 500, so:
+# - Hidden size goes first, because it was the only setting that moved and is the one with most room left.
+# - Dropout goes lower than before (0 and 0.1), since 0.2 was the smallest value tried and won.
+# - Learning rate drops 0.001 (clearly worse) and adds 0.02, to see if faster learning helps within config.EPOCHS.
+# - WEIGHT_DECAY is no longer swept: 0 clearly beat 5e-4 and 5e-3, so it stays at 0.
+# - CLASS_WEIGHT_POWER was tuned on an older GraphSAGE (0.5 beat 1), before the new features and group hiding.
 SWEEP = {
-    "LEARNING_RATE": [0.001, 0.005, 0.01],
-    "WEIGHT_DECAY": [0, 5e-4, 5e-3],
-    "DROPOUT": [0.2, 0.4, 0.6],
-    "WORKING_SPACE": [128, 256, 512],
+    "WORKING_SPACE": [512, 768, 1024],
+    "DROPOUT": [0.0, 0.1, 0.2],
+    "LEARNING_RATE": [0.005, 0.01, 0.02],
+    "CLASS_WEIGHT_POWER": [0.0, 0.5, 1.0],
 }
 
-# The most rounds to run. A round tries every value of every setting once. 2 would check that the best value of the
-# first settings still holds once the later settings have changed, but 1 keeps the sweep short enough to run.
-ROUNDS = 1
+# The most rounds to run. A round tries every value of every setting once. The second round checks that the best value
+# of the first settings still holds once the later settings have changed. It never retrains a combination, and the
+# search stops early when a round changes no value, so it usually adds only a few runs.
+ROUNDS = 2
 
 # The seeds each combination is trained with. Kept separate from config.MODEL_SEEDS, which is shared with the other
 # models: the sweep needs several seeds to tell real differences from noise, also when the dev runs use only one.
@@ -49,7 +54,14 @@ SWEEP_SEEDS = [0, 1, 2]
 
 # The table is also saved here, so the results are kept after the terminal is closed. The artifacts folder is git-ignored.
 # It is saved again after every combination, so the results so far are kept if the sweep is stopped early.
-RESULTS_FILE = "artifacts/graphsage_sweep.csv"
+# A new name for each sweep, so the results of the earlier sweeps are not overwritten.
+RESULTS_FILE = "artifacts/graphsage_sweep_2.csv"
+
+
+def _settings_module(name):
+    # The module a setting is in. CLASS_WEIGHT_POWER is in src/ml/config.py, because it is shared with the other models;
+    # every other setting is in graphsage_config.py.
+    return config if name == "CLASS_WEIGHT_POWER" else sage_config
 
 
 def _format_score(score):
@@ -60,12 +72,16 @@ def _format_score(score):
 def _train_combination(data, values):
     # Trains GraphSAGE with these settings once per seed in SWEEP_SEEDS and returns one result row:
     # {"values": the setting values in the order of SWEEP, "summary": summarize_runs() result, "best_epochs": [...]}
-    graph, train_mask, val_mask, class_weights, labels = data
+    graph, train_mask, val_mask, labels = data
 
     # train_graphsage reads the settings from graphsage_config when it is called, so changing them here changes the
     # model it trains
     for name, value in zip(SWEEP, values):
-        setattr(sage_config, name, value)
+        setattr(_settings_module(name), name, value)
+
+    # The class weights depend on CLASS_WEIGHT_POWER, so they are made again for every combination, from the training
+    # labels only. This is fast compared to training.
+    class_weights = compute_class_weights(graph["y"][train_mask], len(ROAD_CLASSES), config.CLASS_WEIGHT_POWER)
 
     results = []
     best_epochs = []
@@ -118,7 +134,7 @@ def _print_table(rows):
 if __name__ == "__main__":
     # Check the names first, so a typo stops the sweep at once instead of silently training with the default value
     for name in SWEEP:
-        if not hasattr(sage_config, name):
+        if not hasattr(_settings_module(name), name):
             raise ValueError(f"{name} is not a setting in graphsage_config.py")
 
     names = list(SWEEP)
@@ -126,13 +142,13 @@ if __name__ == "__main__":
           f"at most {ROUNDS} round(s)")
 
     # The data is the same for every combination and seed, so it is prepared once.
-    # The _ is the test mask. It is not given a name, because it must not be used during tuning.
-    graph, train_mask, val_mask, _, class_weights, labels = prepare_data()
-    data = (graph, train_mask, val_mask, class_weights, labels)
+    # The first _ is the test mask. It is not given a name, because it must not be used during tuning. The second _ is
+    # the class weights, which _train_combination makes again for every combination.
+    graph, train_mask, val_mask, _, _, labels = prepare_data()
+    data = (graph, train_mask, val_mask, labels)
 
-    # The original values, so graphsage_config.py's settings can be put back after the sweep. They are also where the
-    # search starts.
-    original = {name: getattr(sage_config, name) for name in names}
+    # The original values, so the settings can be put back after the sweep. They are also where the search starts.
+    original = {name: getattr(_settings_module(name), name) for name in names}
     best = dict(original)
 
     # Every combination trained so far, by its values in the order of SWEEP, so none is trained twice
@@ -173,14 +189,14 @@ if __name__ == "__main__":
     finally:
         # Put the original settings back, also if the sweep was stopped with Ctrl+C or crashed
         for name, value in original.items():
-            setattr(sage_config, name, value)
+            setattr(_settings_module(name), name, value)
 
     print()
     print(f"All combinations trained ({len(trained)}, {len(SWEEP_SEEDS)} seeds each, validation set, best first):")
     _print_table(trained.values())
     print("Best epochs close to config.EPOCHS mean the model was still improving when training stopped.")
     print()
-    print("Best settings found (put these in graphsage_config.py):")
+    print("Best settings found (put these in graphsage_config.py, and CLASS_WEIGHT_POWER in src/ml/config.py):")
     for name in names:
         print(f"  {name} = {best[name]}")
     print(f"Saved to {RESULTS_FILE}")

@@ -10,6 +10,9 @@ import pytest
 import torch
 import src.ml.models.graphsage.sweep_graphsage as sweep_module
 import src.ml.models.graphsage.train_graphsage as train_module
+from src.ml import config
+from src.ml.class_weights import compute_class_weights
+from src.ml.data.road_graph_builder import ROAD_CLASSES
 from src.ml.models.graphsage import graphsage_config as sage_config
 
 SWEEP_MODULE = "src.ml.models.graphsage.sweep_graphsage"
@@ -31,7 +34,7 @@ def sweep_graph():
 
 # The settings the sweep changes, so the tests can check they are put back afterwards
 def current_settings():
-    return {name: getattr(sage_config, name) for name in sweep_module.SWEEP}
+    return {name: getattr(sweep_module._settings_module(name), name) for name in sweep_module.SWEEP}
 
 
 # Checks the score format: mean only when there is no standard deviation (one seed), otherwise mean ± std
@@ -40,13 +43,14 @@ def test_format_score_with_and_without_standard_deviation():
     assert sweep_module._format_score({"mean": 0.5, "std": 0.0125}) == "0.5000 ± 0.0125"
 
 
-# Runs the whole sweep with a stand-in for training that only predicts the validation set correctly when weight decay
-# is 5e-4. Checks that the sweep:
+# Runs the whole sweep with a stand-in for training that only predicts the validation set correctly when
+# CLASS_WEIGHT_POWER is 1. Checks that the sweep:
 # - only trains on the training mask and chooses on the validation mask, never the test mask
+# - makes the class weights again for every CLASS_WEIGHT_POWER, from the training labels only
 # - trains every new combination once per seed in SWEEP_SEEDS, and never a combination twice
-# - finds weight decay 5e-4 as the best value
+# - finds CLASS_WEIGHT_POWER 1 as the best value
 # - saves every combination to the CSV, best first
-# - puts graphsage_config's settings back afterwards
+# - puts the settings back afterwards
 def test_sweep_finds_best_setting_and_saves_sorted_results(monkeypatch, tmp_path, capsys, sweep_graph):
     graph, train_mask, val_mask, test_mask, weights, labels = sweep_graph
     original = current_settings()
@@ -61,13 +65,14 @@ def test_sweep_finds_best_setting_and_saves_sorted_results(monkeypatch, tmp_path
         assert prepared_graph is graph
         assert torch.equal(training, train_mask)
         assert torch.equal(validation, val_mask)
-        assert class_weights is weights
+        assert torch.equal(class_weights, compute_class_weights(graph["y"][train_mask], len(ROAD_CLASSES),
+                                                                config.CLASS_WEIGHT_POWER))
         assert used_labels == labels
-        # The sweep sets the settings in graphsage_config before training, so train_graphsage reads them there
-        train_calls.append((tuple(getattr(sage_config, name) for name in sweep_module.SWEEP), seed))
+        # The sweep sets the settings in their config modules before training, so train_graphsage reads them there
+        train_calls.append((tuple(current_settings().values()), seed))
 
         predictions = torch.zeros_like(graph["y"])
-        if sage_config.WEIGHT_DECAY == 5e-4:
+        if config.CLASS_WEIGHT_POWER == 1.0:
             predictions[val_mask] = graph["y"][val_mask]
         return predictions, seed + 10
 
@@ -82,21 +87,23 @@ def test_sweep_finds_best_setting_and_saves_sorted_results(monkeypatch, tmp_path
         assert [seed for trained, seed in train_calls if trained == values] == sweep_module.SWEEP_SEEDS
 
     # One round tries every value of every setting, but the current best value of a setting was already trained in
-    # the step before, so each setting after the first adds one combination fewer than it has values
+    # the step before, so each setting after the first adds one combination fewer than it has values. Later rounds
+    # only add combinations that were not trained yet, so they add at most that many again.
     values_per_setting = [len(values) for values in sweep_module.SWEEP.values()]
-    assert len(combinations) == values_per_setting[0] + sum(count - 1 for count in values_per_setting[1:])
+    one_round = values_per_setting[0] + sum(count - 1 for count in values_per_setting[1:])
+    assert one_round <= len(combinations) <= sweep_module.ROUNDS * one_round
 
     # The settings are put back, so the sweep does not change later runs in the same Python session
     assert current_settings() == original
 
     output = capsys.readouterr().out
-    assert "  WEIGHT_DECAY = 0.0005" in output.split("Best settings found")[1]
+    assert "  CLASS_WEIGHT_POWER = 1.0" in output.split("Best settings found")[1]
 
     # The CSV has one row per combination, best first, with the best epochs of every seed
     with (tmp_path / sweep_module.RESULTS_FILE).open(newline="") as file:
         rows = list(csv.DictReader(file))
     assert len(rows) == len(combinations)
-    assert float(rows[0]["WEIGHT_DECAY"]) == 5e-4
+    assert float(rows[0]["CLASS_WEIGHT_POWER"]) == 1.0
     means = [float(row["macro_f1_mean"]) for row in rows]
     assert means == sorted(means, reverse=True)
     assert rows[0]["best_epochs"] == " ".join(str(seed + 10) for seed in sweep_module.SWEEP_SEEDS)
@@ -127,7 +134,7 @@ def test_sweep_restores_settings_when_training_fails(monkeypatch, tmp_path, swee
 # Checks that _train_combination sets the settings it is given before training, scores on the validation set and
 # summarises over the seeds
 def test_train_combination_applies_settings_and_scores_validation(monkeypatch, sweep_graph):
-    graph, train_mask, val_mask, _, weights, _ = sweep_graph
+    graph, train_mask, val_mask, _, _, _ = sweep_graph
     # Only the road types in the validation set, so correct predictions give a macro-F1 of exactly 1
     labels = [0, 1]
     monkeypatch.setattr(sweep_module, "SWEEP", {"DROPOUT": [0.3], "WORKING_SPACE": [7]})
@@ -146,7 +153,7 @@ def test_train_combination_applies_settings_and_scores_validation(monkeypatch, s
 
     monkeypatch.setattr(sweep_module, "train_graphsage", fake_train)
 
-    row = sweep_module._train_combination((graph, train_mask, val_mask, weights, labels), (0.3, 7))
+    row = sweep_module._train_combination((graph, train_mask, val_mask, labels), (0.3, 7))
 
     assert seen == [(0.3, 7, 4), (0.3, 7, 5)]
     assert row["values"] == (0.3, 7)
