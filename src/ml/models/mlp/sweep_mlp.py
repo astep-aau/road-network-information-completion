@@ -21,7 +21,7 @@ SWEEP = {
     "CLASS_WEIGHT_POWER": [0.0, 0.5, 1.0],
 }
 
-# Save the full grid search experiments.
+# Save the full grid search separately from previous experiments.
 RESULTS_FILE = Path("artifacts/mlp_grid_search.csv")
 
 """Format a metric as mean ± standard deviation across model seeds."""
@@ -68,9 +68,7 @@ def main():
 
     # itertools.product() creates every combination of the value lists.
     # The * passes each list as a separate argument.
-    # Example:
-    # For the dropout sweep experiment, the combinations are (256, 0.0, 0.01, 1.0),
-    # (256, 0.2, 0.01, 1.0), and so on.
+    # With three values for each of the four hyperparameters, this creates 81 configurations.
     parameter_names = list(SWEEP)
     configurations = list(itertools.product(*(SWEEP[name] for name in parameter_names)))
 
@@ -99,7 +97,7 @@ def main():
     try:
         # enumerate() provides both the configuration and its position in the list.
         # start=1 makes the numbering begin at 1 instead of 0.
-        # Example: (1, (256, 0.5, 0.01, 0.0)), (2, (256, 0.5, 0.01, 0.5)), and so on.
+        # Example: (1, (128, 0.0, 0.005, 0.0)), (2, (128, 0.0, 0.005, 0.5)), and so on.
         for number, values in enumerate(configurations, start=1):
 
             # zip() pairs each parameter name with its corresponding value.
@@ -110,7 +108,7 @@ def main():
                 setattr(setting_modules[name], name, value)
 
             # Create a readable description of the current configuration.
-            # Example: [2/3] WORKING_SPACE=256, DROPOUT=0.5, LEARNING_RATE=0.01, CLASS_WEIGHT_POWER=0.5
+            # Example: [2/81] WORKING_SPACE=128, DROPOUT=0.0, LEARNING_RATE=0.005, CLASS_WEIGHT_POWER=0.5
             description = ", ".join(
                 f"{name}={value}" for name, value in zip(parameter_names, values)
             )
@@ -147,7 +145,7 @@ def main():
                 )
 
                 # Collect this seed's evaluation metrics and selected epoch
-                # so we can compare the results across all five runs.
+                # so we can compare the results across all model seeds.
                 validation_results.append(scores)
                 best_epochs.append(best_epoch)
 
@@ -189,7 +187,7 @@ def main():
             # Save the results after every completed configuration.
             save_results(experiment_rows)
             print(f"Results saved to {RESULTS_FILE}")
-
+            
     # The finally block always runs after the try block, even if training fails.
     # This prevents the sweep from leaving temporary hyperparameter values in memory.
     finally:
