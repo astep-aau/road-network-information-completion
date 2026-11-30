@@ -26,6 +26,7 @@ data/
 artifacts/
 src/ml/
 requirements-ml.txt
+requirements-dev.txt
 
 # Kubernetes
 k8s/

@@ -78,8 +78,9 @@ There is no separate service layer, because the repositories already do the data
 
 3. **Install dependencies**
    ```bash
-   pip install -r requirements.txt
+   pip install -r requirements-dev.txt
    ```
+   This installs the API and the test tools. The Docker image only installs `requirements.txt`.
 
 4. **Start the database**
 

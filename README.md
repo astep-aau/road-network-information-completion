@@ -26,7 +26,8 @@ road-network-information-completion/
 ├── artifacts/                  # Trained models, results and logs (git-ignored)
 ├── k8s/                        # Kubernetes manifests
 ├── .github/workflows/          # CI/CD pipelines
-├── requirements.txt            # API + test dependencies
+├── requirements.txt            # API dependencies
+├── requirements-dev.txt        # Test dependencies (pytest etc.)
 └── requirements-ml.txt         # ML dependencies (torch, torch_geometric)
 ```
 
@@ -104,7 +105,7 @@ start if not. See [src/db/README.md](src/db/README.md) for the data layer and ho
 
 ### API Microservice
 ```bash
-# Install dependencies
+# Install dependencies (requirements-dev.txt also installs the test tools)
 pip install -r requirements.txt
 
 # Set up the database first (see "Database" above)
