@@ -159,17 +159,17 @@ tables. The models and repositories for it are in [src/db](../db/README.md).
 
 ```bash
 # All API tests
-pytest tests/api/ -v
+pytest tests/unit/api tests/integration/api -v
 
 # With coverage
-pytest tests/api/ --cov=src/api --cov-report=html
+pytest tests/unit/api tests/integration/api --cov=src/api --cov-report=html
 ```
 
 ### Test Structure
 
-- `test_health_routes.py` - works without Postgres
-- `test_map_routes.py`, `test_run_routes.py` - need `TEST_DATABASE_URL` (skipped without it).
-  They use the rolled back session from `tests/db/integration`, so they do not change your database.
+- `tests/unit/api/test_health_routes.py` - works without Postgres
+- `tests/integration/api/test_map_routes.py`, `test_run_routes.py` - need `TEST_DATABASE_URL` (skipped without it).
+  They use the rolled back session from `tests/integration/conftest.py`, so they do not change your database.
 
 See [tests/README.md](../../tests/README.md) for more details.
 

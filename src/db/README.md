@@ -123,8 +123,8 @@ We only added the functions we need right now. New ones can be added when we nee
 ## Tests
 
 ```bash
-pytest tests/db/unit           # no database needed
-pytest tests/db/integration    # needs TEST_DATABASE_URL in .env
+pytest tests/unit/db           # no database needed
+pytest tests/integration/db    # needs TEST_DATABASE_URL in .env
 ```
 
 The integration tests roll back everything they do, so they do not change your database.
