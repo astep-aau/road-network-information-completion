@@ -20,7 +20,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install --no-cache-dir -r requirements-ml.txt
+          pip install --no-cache-dir -r requirements-ml.txt -r requirements-dev.txt
 
       - name: Run unit tests
         # the code imports the database engine, which needs a DATABASE_URL. The unit tests never connect to it.
@@ -81,7 +81,7 @@ jobs:
         # requirements-ml.txt (which includes requirements.txt), because tests/integration/ml/test_save_run.py tests
         # saving the model runs, and the ML code needs torch
         run: |
-          pip install --no-cache-dir -r requirements-ml.txt psycopg2-binary
+          pip install --no-cache-dir -r requirements-ml.txt -r requirements-dev.txt psycopg2-binary
 
       - name: Apply migrations
         env:
