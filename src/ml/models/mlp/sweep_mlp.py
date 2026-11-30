@@ -13,44 +13,16 @@ from src.ml.evaluation import evaluate, summarize_runs
 from src.ml.models.mlp import mlp_config
 from src.ml.models.mlp.train_mlp import prepare_data, train_mlp
 
-# Choose which experiment to run: hidden_size, dropout, learning_rate, or class_weight_power.
-SWEEP_NAME = "hidden_size"
-
-# Each experiment changes one hyperparameter while keeping the others fixed.
-# Update the fixed values using the results from the preceding experiments.
-SWEEPS = {
-    "hidden_size": {
-        "WORKING_SPACE": [32, 64, 128, 256],
-        "DROPOUT": [0.5],
-        "LEARNING_RATE": [0.01],
-        "CLASS_WEIGHT_POWER": [0.5],
-    },
-
-    "dropout": {
-        "WORKING_SPACE": [256],
-        "DROPOUT": [0.0, 0.2, 0.5, 0.7],
-        "LEARNING_RATE": [0.01],
-        "CLASS_WEIGHT_POWER": [0.5],
-    },
-
-    "learning_rate": {
-        "WORKING_SPACE": [256],
-        "DROPOUT": [0.5],
-        "LEARNING_RATE": [0.001, 0.005, 0.01, 0.02],
-        "CLASS_WEIGHT_POWER": [0.5],
-    },
-
-    "class_weight_power": {
-        "WORKING_SPACE": [256],
-        "DROPOUT": [0.5],
-        "LEARNING_RATE": [0.01],
-        "CLASS_WEIGHT_POWER": [0.0, 0.5, 1.0],
-    },
+# Test every combination of the selected hyperparameter values.
+SWEEP = {
+    "WORKING_SPACE": [128, 256, 512],
+    "DROPOUT": [0.0, 0.2, 0.5],
+    "LEARNING_RATE": [0.005, 0.01, 0.02],
+    "CLASS_WEIGHT_POWER": [0.0, 0.5, 1.0],
 }
 
-# Select the values to test and use a separate CSV file for each experiment.
-SWEEP = SWEEPS[SWEEP_NAME]
-RESULTS_FILE = Path(f"artifacts/mlp_{SWEEP_NAME}_sweep.csv")
+# Save the full grid search experiments.
+RESULTS_FILE = Path("artifacts/mlp_grid_search.csv")
 
 """Format a metric as mean ± standard deviation across model seeds."""
 def format_score(score):
