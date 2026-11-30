@@ -19,9 +19,8 @@ road-network-information-completion/
 │       ├── config.py           # Settings shared by all models
 │       └── evaluation.py       # Shared evaluation (macro-F1 etc.)
 ├── tests/
-│   ├── db/                     # Data layer tests (unit + tests against a real database)
-│   ├── api/                    # API unit + integration tests
-│   └── ml/                     # ML unit tests
+│   ├── unit/                   # No database needed (api/, db/, ml/, same folders as src/)
+│   └── integration/            # Need a real database (api/, db/, ml/)
 ├── data/                       # Local datasets (git-ignored)
 ├── artifacts/                  # Trained models, results and logs (git-ignored)
 ├── k8s/                        # Kubernetes manifests
@@ -129,18 +128,14 @@ See [src/ml/README.md](src/ml/README.md).
 ## Testing
 
 ```bash
-# API tests
-pytest tests/api/ -v
+# Unit tests, no database needed (requires requirements-ml.txt)
+pytest tests/unit -v
 
-# Data layer tests (the ones that need a database use TEST_DATABASE_URL from .env,
-# and everything they do is rolled back)
-pytest tests/db/ -v
-
-# ML tests (requires requirements-ml.txt)
-pytest tests/ml/ -v
+# Integration tests (use TEST_DATABASE_URL from .env, and everything they do is rolled back)
+pytest tests/integration -v
 
 # With coverage report
-pytest tests/api/ --cov=src/api --cov-report=html
+pytest tests/unit --cov=src --cov-report=html
 ```
 
 ## Deployment
