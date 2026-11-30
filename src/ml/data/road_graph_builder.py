@@ -424,7 +424,7 @@ class RoadGraphBuilder:
         Call this after standardize_features, and only once. x gets more columns, so it is a new tensor:
         a dictionary from get_static_components must get the new x (graph["x"] = builder.x).
 
-        This is used by the MLP and the random forest. GraphSAGE makes these columns itself while training,
+        This is used by the MLP. GraphSAGE makes these columns itself while training,
         with group hiding (see train_graphsage.py), because it also looks at its neighbours' columns.
 
         train_mask: True for the training segments.
