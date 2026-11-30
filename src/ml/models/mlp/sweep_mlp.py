@@ -24,6 +24,78 @@ SWEEP = {
 # Save the full grid search separately from previous experiments.
 RESULTS_FILE = Path("artifacts/mlp_grid_search.csv")
 
+# The CSV columns are used when reading and saving results.
+RESULT_COLUMNS = (
+    "working_space", "dropout", "learning_rate", "class_weight_power",
+    "epochs", "model_seeds", "split_seed", "split_strategy", "train_share", "val_share",
+    "macro_f1_mean", "macro_f1_std", "macro_f1_by_seed",
+    "accuracy_mean", "accuracy_std", "grouped_macro_f1_mean", "grouped_macro_f1_std",
+    "best_epochs",
+)
+
+"""Identify a configuration by its four hyperparameter values."""
+def configuration_key(row):
+    # CSV values are strings, so convert them to the same types as the sweep values.
+    return (
+        int(row["working_space"]),
+        float(row["dropout"]),
+        float(row["learning_rate"]),
+        float(row["class_weight_power"]),
+    )
+
+"""Load completed configurations from a previous execution of the sweep."""
+def load_results(settings, configurations):
+    # If the CSV does not exist, start with an empty list of results.
+    if not RESULTS_FILE.exists():
+        return []
+
+    rows = []
+    completed_configurations = set()
+
+    # DictReader reads each CSV row as a dictionary using the column names.
+    with RESULTS_FILE.open(newline = "", encoding = "utf-8") as source:
+        reader = csv.DictReader(source)
+        if reader.fieldnames != list(RESULT_COLUMNS):
+            raise ValueError(f"Cannot resume {RESULTS_FILE}: unexpected CSV columns.")
+
+        for row in reader:
+            # Missing or extra fields indicate an incomplete or invalid CSV row.
+            if None in row or None in row.values():
+                raise ValueError(f"Cannot resume {RESULTS_FILE}: invalid CSV row.")
+
+            # Compare the saved experimental settings with the current settings.
+            # DictReader returns strings, so str() converts the current values to strings too.
+            for name, value in settings.items():
+                if row[name] != str(value):
+                    raise ValueError(f"Cannot resume {RESULTS_FILE}: {name} has changed.")
+
+            # Ensure each saved configuration belongs to the current sweep and appears only once.
+            key = configuration_key(row)
+            if key not in configurations or key in completed_configurations:
+                raise ValueError(f"Cannot resume {RESULTS_FILE}: unexpected or duplicate configuration.")
+
+            # A configuration is complete only when results from every model seed are saved.
+            # split() separates the space-separated scores and epochs into lists.
+            if (len(row["macro_f1_by_seed"].split()) != len(config.MODEL_SEEDS)
+                    or len(row["best_epochs"].split()) != len(config.MODEL_SEEDS)):
+                raise ValueError(f"Cannot resume {RESULTS_FILE}: incomplete seed results.")
+
+            # Convert the saved mean and standard deviation scores back to numbers.
+            # An empty standard deviation represents None when only one seed was used.
+            for metric in ("macro_f1", "accuracy", "grouped_macro_f1"):
+                mean_column = f"{metric}_mean"
+                std_column = f"{metric}_std"
+                row[mean_column] = float(row[mean_column])
+                row[std_column] = float(row[std_column]) if row[std_column] else None
+                if len(config.MODEL_SEEDS) > 1 and row[std_column] is None:
+                    raise ValueError(f"Cannot resume {RESULTS_FILE}: missing standard deviation.")
+
+            # Keep the completed row and remember its configuration to detect duplicates.
+            rows.append(row)
+            completed_configurations.add(key)
+    # Return the rows of previously completed configurations.
+    return rows
+
 """Format a metric as mean ± standard deviation across model seeds."""
 def format_score(score):
     if score["std"] is None:
@@ -42,11 +114,16 @@ def save_results(experiment_rows):
     # Create the results directory if it does not exist.
     RESULTS_FILE.parent.mkdir(parents = True, exist_ok = True)
 
-    # Save all completed configurations to the CSV file.
-    with RESULTS_FILE.open("w", newline = "", encoding = "utf-8") as output:
-        writer = csv.DictWriter(output, fieldnames = sorted_rows[0].keys())
+    # Write to a temporary file before replacing the previous results.
+    # If writing is interrupted, the previous completed CSV is still available.
+    temporary_file = RESULTS_FILE.with_suffix(".tmp")
+    with temporary_file.open("w", newline = "", encoding = "utf-8") as output:
+        writer = csv.DictWriter(output, fieldnames = RESULT_COLUMNS)
         writer.writeheader()
         writer.writerows(sorted_rows)
+
+    # Path.replace() replaces the previous CSV only after the new results have been written.
+    temporary_file.replace(RESULTS_FILE)
 
 """Train each configuration, compare validation performance, and save the results."""
 def main():
@@ -69,8 +146,43 @@ def main():
     # itertools.product() creates every combination of the value lists.
     # The * passes each list as a separate argument.
     # With three values for each of the four hyperparameters, this creates 81 configurations.
-    parameter_names = list(SWEEP)
-    configurations = list(itertools.product(*(SWEEP[name] for name in parameter_names)))
+    # If a smaller sweep omits a setting, use its current value from the configuration module.
+    parameter_names = list(setting_modules)
+    parameter_values = [
+        SWEEP.get(name, [getattr(setting_modules[name], name)])
+        for name in parameter_names
+    ]
+    configurations = list(itertools.product(*parameter_values))
+
+    # Reject duplicate configurations or seeds so each run is counted only once.
+    if len(set(configurations)) != len(configurations):
+        raise ValueError("Sweep contains duplicate configurations")
+
+    if not config.MODEL_SEEDS or len(set(config.MODEL_SEEDS)) != len(config.MODEL_SEEDS):
+        raise ValueError("Model seeds must be non-empty and unique")
+
+    # getattr() reads settings by their string names, e.g. "WORKING_SPACE".
+    # Each setting is read from its corresponding module using setting_modules.
+    # Save the original values before temporarily changing the imported modules.
+    original_settings = {
+        name: getattr(setting_modules[name], name) for name in parameter_names
+    }
+    # Record the settings shared by every configuration in this experiment.
+    settings = {
+        "epochs": config.EPOCHS,
+        "model_seeds": " ".join(map(str, config.MODEL_SEEDS)),
+        "split_seed": config.SPLIT_SEED,
+        "split_strategy": config.STRATEGY,
+        "train_share": config.TRAIN_SHARE,
+        "val_share": config.VAL_SHARE,
+    }
+
+    # Load previously completed configurations using the same experimental settings.
+    # When resuming, keep the dataset, code and training environment unchanged.
+    experiment_rows = load_results(settings, configurations)
+
+    # A set stores the completed configurations so they can be checked before training.
+    completed_configurations = {configuration_key(row) for row in experiment_rows}
 
     # Prepare data once so all configurations use the same split and preprocessing.
     # The unused fourth return value (_) is the test mask; tuning never uses it.
@@ -84,28 +196,16 @@ def main():
     print(f"Epochs per training run: {config.EPOCHS}")
     print(f"Total training runs: {len(configurations) * len(config.MODEL_SEEDS)}")
 
-    # getattr() reads settings by their string names, e.g. "WORKING_SPACE".
-    # Each setting is read from its corresponding module using setting_modules.
-    # Save the original values before temporarily changing the imported modules.
-    original_settings = {
-        name: getattr(setting_modules[name], name) for name in parameter_names
-    }
-    experiment_rows = []
+    print(f"Completed configurations: {len(completed_configurations)}/{len(configurations)}")
+    print(f"Remaining training runs: {(len(configurations) - len(completed_configurations)) * len(config.MODEL_SEEDS)}")
 
     # Run the experiments while ensuring that temporary configuration changes
     # are restored afterward, even if an experiment fails.
     try:
         # enumerate() provides both the configuration and its position in the list.
-        # start=1 makes the numbering begin at 1 instead of 0.
+        # start = 1 makes the numbering begin at 1 instead of 0.
         # Example: (1, (128, 0.0, 0.005, 0.0)), (2, (128, 0.0, 0.005, 0.5)), and so on.
-        for number, values in enumerate(configurations, start=1):
-
-            # zip() pairs each parameter name with its corresponding value.
-            # Example: ["WORKING_SPACE", "CLASS_WEIGHT_POWER"] and (256, 0.5)
-            # become ("WORKING_SPACE", 256) and ("CLASS_WEIGHT_POWER", 0.5).
-            # setattr() then changes these settings in memory without editing the configuration files.
-            for name, value in zip(parameter_names, values):
-                setattr(setting_modules[name], name, value)
+        for number, values in enumerate(configurations, start = 1):
 
             # Create a readable description of the current configuration.
             # Example: [2/81] WORKING_SPACE=128, DROPOUT=0.0, LEARNING_RATE=0.005, CLASS_WEIGHT_POWER=0.5
@@ -113,6 +213,18 @@ def main():
                 f"{name}={value}" for name, value in zip(parameter_names, values)
             )
             print(f"\n[{number}/{len(configurations)}] {description}")
+
+            # Skip configurations whose results for all seeds were already saved.
+            if values in completed_configurations:
+                print("  Already completed. Skipping configuration.")
+                continue
+
+            # zip() pairs each parameter name with its corresponding value.
+            # Example: ["WORKING_SPACE", "CLASS_WEIGHT_POWER"] and (256, 0.5)
+            # become ("WORKING_SPACE", 256) and ("CLASS_WEIGHT_POWER", 0.5).
+            # setattr() then changes these settings in memory without editing the configuration files.
+            for name, value in zip(parameter_names, values):
+                setattr(setting_modules[name], name, value)
 
             # Calculate the class weights using the current weighting power.
             # Power 1.0 uses the original inverse-frequency weights, 0.5 uses their
@@ -141,7 +253,7 @@ def main():
                     graph["y"][val_mask],
                     predictions[val_mask],
                     labels,
-                    class_names=ROAD_CLASSES,
+                    class_names = ROAD_CLASSES,
                 )
 
                 # Collect this seed's evaluation metrics and selected epoch
@@ -161,17 +273,13 @@ def main():
             print(f"  Mean validation macro-F1: {format_score(summary['macro_f1'])}")
 
             # Each dictionary becomes one CSV row containing settings and metrics.
+            # **settings adds the shared experimental settings to the row.
             experiment_rows.append({
                 "working_space": mlp_config.WORKING_SPACE,
                 "dropout": mlp_config.DROPOUT,
                 "learning_rate": mlp_config.LEARNING_RATE,
                 "class_weight_power": config.CLASS_WEIGHT_POWER,
-                "epochs": config.EPOCHS,
-                "model_seeds": " ".join(map(str, config.MODEL_SEEDS)),
-                "split_seed": config.SPLIT_SEED,
-                "split_strategy": config.STRATEGY,
-                "train_share": config.TRAIN_SHARE,
-                "val_share": config.VAL_SHARE,
+                **settings,
                 "macro_f1_mean": summary["macro_f1"]["mean"],
                 "macro_f1_std": summary["macro_f1"]["std"],
                 "macro_f1_by_seed": " ".join(
@@ -186,8 +294,9 @@ def main():
 
             # Save the results after every completed configuration.
             save_results(experiment_rows)
+            completed_configurations.add(values)
             print(f"Results saved to {RESULTS_FILE}")
-            
+
     # The finally block always runs after the try block, even if training fails.
     # This prevents the sweep from leaving temporary hyperparameter values in memory.
     finally:

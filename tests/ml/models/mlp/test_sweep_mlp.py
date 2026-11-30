@@ -4,6 +4,8 @@
 
 """Imports"""
 import csv
+import itertools
+from pathlib import Path
 import pytest
 import torch
 import src.ml.models.mlp.sweep_mlp as sweep_module
@@ -225,3 +227,186 @@ def test_sweep_rejects_invalid_settings_before_loading_data(monkeypatch, setting
     # and raise the error before reaching the mocked prepare_data() function.
     with pytest.raises(ValueError, match = message):
         sweep_module.main()
+
+"""Prepare a small sweep for testing resumption without real training or a database."""
+@pytest.fixture
+def resumable_sweep(monkeypatch, tmp_path, sweep_graph):
+    # Use the artificial graph and fixed partitions from sweep_graph.
+    graph, train_mask, val_mask, test_mask, labels = sweep_graph
+    # Force CPU execution and use two configurations with two seeds to keep the tests small.
+    monkeypatch.setenv("ML_DEVICE", "cpu")
+    monkeypatch.setattr(config, "MODEL_SEEDS", [0, 1])
+    monkeypatch.setattr(config, "EPOCHS", 5)
+    monkeypatch.setattr(sweep_module, "SWEEP", {
+        "WORKING_SPACE": [12, 16],
+        "DROPOUT": [0.2],
+        "LEARNING_RATE": [0.005],
+        "CLASS_WEIGHT_POWER": [0.5],
+    })
+    # Save to a temporary file and replace database loading with the artificial graph.
+    results_file = tmp_path / "mlp_resume.csv"
+    monkeypatch.setattr(sweep_module, "RESULTS_FILE", results_file)
+    monkeypatch.setattr(sweep_module, "prepare_data", lambda: (
+        graph, train_mask, val_mask, test_mask, None, labels
+    ))
+    return graph, results_file
+
+"""Check that an interrupted sweep skips completed configurations and repeats unfinished ones."""
+def test_sweep_resumes_completed_configurations(monkeypatch, resumable_sweep):
+    graph, results_file = resumable_sweep
+    # Record the hidden size and seed of each attempted training run.
+    train_calls = []
+
+    def interrupted_train(*args):
+        # The seed is the final positional argument passed to train_mlp().
+        seed = args[-1]
+        train_calls.append((mlp_config.WORKING_SPACE, seed))
+        # Fail during the second configuration, after its first seed has completed.
+        if mlp_config.WORKING_SPACE == 16 and seed == 1:
+            raise KeyboardInterrupt()
+        # Return artificial predictions and a fixed best epoch instead of training.
+        return graph["y"].clone(), 2
+
+    # Replace training and check that the simulated interruption reaches the caller.
+    monkeypatch.setattr(sweep_module, "train_mlp", interrupted_train)
+    with pytest.raises(KeyboardInterrupt):
+        sweep_module.main()
+
+    # Only the first configuration should have been saved because both of its seeds finished.
+    with results_file.open(newline="", encoding="utf-8") as source:
+        rows = list(csv.DictReader(source))
+    assert len(rows) == 1
+    assert rows[0]["working_space"] == "12"
+    assert train_calls == [(12, 0), (12, 1), (16, 0), (16, 1)]
+
+    # Restart with the same settings. Only the unfinished configuration should train again.
+    train_calls.clear()
+
+    # Replace the interrupted training function with one that completes normally.
+    def resumed_train(*args):
+        train_calls.append((mlp_config.WORKING_SPACE, args[-1]))
+        return graph["y"].clone(), 2
+
+    monkeypatch.setattr(sweep_module, "train_mlp", resumed_train)
+    sweep_module.main()
+    assert train_calls == [(16, 0), (16, 1)]
+
+    # Verify that both configurations now appear exactly once in the CSV.
+    with results_file.open(newline="", encoding="utf-8") as source:
+        rows = list(csv.DictReader(source))
+    assert {row["working_space"] for row in rows} == {"12", "16"}
+    assert len(rows) == 2
+
+    # Restarting an entirely completed sweep must not train or overwrite anything.
+    train_calls.clear()
+    # read_bytes() lets us compare the exact CSV contents before and after the restart.
+    saved_results = results_file.read_bytes()
+    sweep_module.main()
+    assert train_calls == []
+    assert results_file.read_bytes() == saved_results
+
+"""Check that incompatible or incomplete results cannot be resumed."""
+# Run the same test for each change that should invalidate the saved results.
+@pytest.mark.parametrize("change", ["epochs", "seeds", "split_seed", "duplicate", "missing_seed"])
+def test_sweep_rejects_incompatible_results(monkeypatch, resumable_sweep, change):
+    graph, results_file = resumable_sweep
+
+    # Complete a small sweep using artificial predictions to create valid saved results.
+    monkeypatch.setattr(sweep_module, "train_mlp", lambda *args: (graph["y"].clone(), 2))
+    sweep_module.main()
+
+    # Change a shared experimental setting or deliberately make the CSV invalid.
+    if change == "epochs":
+        monkeypatch.setattr(config, "EPOCHS", 6)
+    elif change == "seeds":
+        monkeypatch.setattr(config, "MODEL_SEEDS", [0, 2])
+    elif change == "split_seed":
+        monkeypatch.setattr(config, "SPLIT_SEED", config.SPLIT_SEED + 1)
+    else:
+        with results_file.open(newline="", encoding="utf-8") as source:
+            reader = csv.DictReader(source)
+            rows = list(reader)
+            columns = reader.fieldnames
+        # Duplicate a completed configuration or remove one of its recorded best epochs.
+        if change == "duplicate":
+            rows.append(rows[0].copy())
+        else:
+            rows[0]["best_epochs"] = "2"
+        # Write the deliberately invalid results back to the CSV.
+        with results_file.open("w", newline="", encoding="utf-8") as output:
+            writer = csv.DictWriter(output, fieldnames=columns)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    saved_results = results_file.read_bytes()
+
+    # No training should begin if the saved results are incompatible.
+    def fail_if_trained(*args):
+        raise AssertionError("Incompatible results must not resume training")
+
+    # Verify that resumption raises an error and leaves the existing CSV unchanged.
+    monkeypatch.setattr(sweep_module, "train_mlp", fail_if_trained)
+    with pytest.raises(ValueError, match="Cannot resume"):
+        sweep_module.main()
+    assert results_file.read_bytes() == saved_results
+
+"""Check that a failed CSV replacement preserves the previous completed results."""
+def test_sweep_preserves_results_when_saving_fails(monkeypatch, resumable_sweep):
+    graph, results_file = resumable_sweep
+
+    # Complete a small sweep and keep a copy of the saved CSV contents.
+    monkeypatch.setattr(sweep_module, "train_mlp", lambda *args: (graph["y"].clone(), 2))
+    sweep_module.main()
+    saved_results = results_file.read_bytes()
+
+    with results_file.open(newline="", encoding="utf-8") as source:
+        rows = list(csv.DictReader(source))
+    # DictReader returns strings; save_results() needs numeric macro-F1 values for sorting.
+    for row in rows:
+        row["macro_f1_mean"] = float(row["macro_f1_mean"])
+
+    # Simulate a failure when the temporary file tries to replace the existing CSV.
+    def fail_replace(*args):
+        raise OSError("Simulated replacement failure")
+
+    # Path.replace() normally replaces the old CSV with the completed temporary file.
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    with pytest.raises(OSError, match="Simulated replacement failure"):
+        sweep_module.save_results(rows)
+    assert results_file.read_bytes() == saved_results
+
+"""Check that all combinations of the investigated hyperparameters are evaluated."""
+def test_sweep_evaluates_full_grid(monkeypatch, resumable_sweep):
+    graph, results_file = resumable_sweep
+
+    # Use two values per hyperparameter to test 16 configurations with two seeds.
+    sweep = {
+        "WORKING_SPACE": [12, 16],
+        "DROPOUT": [0.0, 0.2],
+        "LEARNING_RATE": [0.005, 0.01],
+        "CLASS_WEIGHT_POWER": [0.0, 0.5],
+    }
+    monkeypatch.setattr(sweep_module, "SWEEP", sweep)
+    train_calls = []
+
+    # Record the four hyperparameters and seed instead of training a real model.
+    def fake_train(*args):
+        train_calls.append((
+            mlp_config.WORKING_SPACE, mlp_config.DROPOUT,
+            mlp_config.LEARNING_RATE, config.CLASS_WEIGHT_POWER, args[-1],
+        ))
+        return graph["y"].clone(), 2
+
+    monkeypatch.setattr(sweep_module, "train_mlp", fake_train)
+    sweep_module.main()
+
+    # itertools.product() generates the expected combinations, including both seeds.
+    expected_calls = list(itertools.product(*sweep.values(), config.MODEL_SEEDS))
+    assert train_calls == expected_calls
+    assert len(train_calls) == 32
+
+    # Each configuration should produce exactly one CSV row after both seeds finish.
+    with results_file.open(newline="", encoding="utf-8") as source:
+        rows = list(csv.DictReader(source))
+    assert len(rows) == 16
+    assert len({sweep_module.configuration_key(row) for row in rows}) == 16
