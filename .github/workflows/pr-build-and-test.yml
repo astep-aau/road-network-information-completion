@@ -6,7 +6,7 @@ on:
       - main
 
 jobs:
-  test-and-build:
+  unit-tests:
     runs-on: ubuntu-latest
 
     steps:
@@ -20,42 +20,38 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install --no-cache-dir -r requirements-ml.txt
+          pip install --no-cache-dir -r requirements-ml.txt -r requirements-dev.txt
 
-      - name: Run API tests
+      - name: Run unit tests
+        # the code imports the database engine, which needs a DATABASE_URL. The unit tests never connect to it.
+        # COVERAGE_FILE gives the coverage data its own name, so the coverage job can combine it with the integration tests
         env:
           DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+          COVERAGE_FILE: .coverage.unit
         run: |
-          pytest tests/api/ -v --cov=src/api --cov-report=term --cov-report=html
+          pytest tests/unit -v --cov=src --cov-report=term --cov-report=html
 
-      - name: Run data layer unit tests
-        env:
-          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
-        run: |
-          pytest tests/db/unit -v --cov=src/db --cov-report=term
+      - name: Upload unit test coverage
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-unit
+          path: .coverage.unit
+          # files starting with a dot are skipped unless this is set
+          include-hidden-files: true
 
-      - name: Run ML tests
-        # the ML code imports the database engine (database_loader.py), which needs a DATABASE_URL.
-        # The tests never connect to it.
-        env:
-          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
-        run: |
-          pytest tests/ml/ -v --cov=src/ml --cov-report=term
+  docker-build:
+    # Checks that the API image still builds. It runs at the same time as the tests.
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
 
       - name: Build Docker image
         run: |
           docker build -t test-image:pr-${{ github.event.pull_request.number }} .
 
-      - name: Create summary
-        run: |
-          echo "## Build Summary" >> $GITHUB_STEP_SUMMARY
-          echo "Python dependencies installed" >> $GITHUB_STEP_SUMMARY
-          echo "Tests passed" >> $GITHUB_STEP_SUMMARY
-          echo "Docker image built successfully" >> $GITHUB_STEP_SUMMARY
-          echo "Ready to merge!" >> $GITHUB_STEP_SUMMARY
-        if: always()
-
-  db-integration-tests:
+  integration-tests:
     # Data layer tests against a real PostGIS database with the migrations from astep-aau/Database,
     # the repo that owns the schema. The schema drift test fails if src/db/models no longer match.
     runs-on: ubuntu-latest
@@ -91,10 +87,10 @@ jobs:
           python-version: '3.13'
 
       - name: Install dependencies
-        # requirements-ml.txt (which includes requirements.txt), because tests/db/integration/test_save_run.py tests
+        # requirements-ml.txt (which includes requirements.txt), because tests/integration/ml/test_save_run.py tests
         # saving the model runs, and the ML code needs torch
         run: |
-          pip install --no-cache-dir -r requirements-ml.txt psycopg2-binary
+          pip install --no-cache-dir -r requirements-ml.txt -r requirements-dev.txt psycopg2-binary
 
       - name: Apply migrations
         env:
@@ -105,9 +101,78 @@ jobs:
         run: |
           python data-repo/migrations/apply_migrations.py
 
-      - name: Run data layer and API integration tests
+      - name: Run integration tests
         env:
           DATABASE_URL: "postgresql+asyncpg://postgres:postgres@localhost:5432/data"
           TEST_DATABASE_URL: "postgresql+asyncpg://postgres:postgres@localhost:5432/data"
+          COVERAGE_FILE: .coverage.integration
         run: |
-          pytest tests/db/integration tests/api -v --cov=src/db --cov=src/api --cov-report=term
+          pytest tests/integration -v --cov=src --cov-report=term
+
+      - name: Upload integration test coverage
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-integration
+          path: .coverage.integration
+          include-hidden-files: true
+
+  coverage:
+    # Combines the coverage of the unit and the integration tests. A line counts as covered if either of them runs it,
+    # so this is the real coverage. It is shown on the summary page of the workflow run and as a comment on the PR.
+    needs: [unit-tests, integration-tests]
+    runs-on: ubuntu-latest
+    # pull-requests: write lets the job write the coverage comment on the PR
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout Code
+        # the report needs the source files to show the lines that are not covered
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Install coverage
+        run: |
+          pip install --no-cache-dir coverage==7.17.0
+
+      - name: Download coverage of both test jobs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+
+      - name: Combine and report
+        run: |
+          coverage combine .coverage.unit .coverage.integration
+          coverage report --show-missing
+          # the total in the title, and the table per file folded away under it
+          {
+            echo "## Coverage (unit + integration tests): $(coverage report --format=total)%"
+            echo
+            echo "<details><summary>Coverage per file</summary>"
+            echo
+            coverage report --format=markdown
+            echo
+            echo "</details>"
+          } > coverage-comment.md
+          cat coverage-comment.md >> $GITHUB_STEP_SUMMARY
+
+      - name: Comment the coverage on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
+        run: |
+          # The comment starts with a hidden marker, so the next run finds it and updates it instead of adding a new one
+          marker="<!-- coverage-report -->"
+          body="$marker"$'\n'"$(cat coverage-comment.md)"
+          comment_id=$(gh api "$COMMENTS" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/${{ github.repository }}/issues/comments/$comment_id" -f body="$body"
+          else
+            gh api --method POST "$COMMENTS" -f body="$body"
+          fi

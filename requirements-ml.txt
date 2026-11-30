@@ -1,5 +1,5 @@
 # ML requirements (training only, not installed in the API image)
 -r requirements.txt
-torch
-torch_geometric
-scikit-learn
+torch==2.14.1
+torch_geometric==2.8.1
+scikit-learn==1.9.1

@@ -1,16 +1,9 @@
-# API requirements
-FastAPI
-uvicorn[standard]
-sqlalchemy[asyncio]
-asyncpg
-geoalchemy2
-pydantic
-pydantic-settings
-python-dotenv
-
-# Tests requirements
-pytest
-pytest-cov
-pytest_asyncio
-httpx
-aiosqlite
+# API requirements (installed in the Docker image)
+FastAPI==0.162.0
+uvicorn[standard]==0.54.0
+sqlalchemy[asyncio]==2.1.6
+asyncpg==0.32.0
+geoalchemy2==0.21.0
+pydantic==2.14.1
+pydantic-settings==2.16.2
+python-dotenv==1.2.4

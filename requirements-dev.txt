@@ -1,0 +1,7 @@
+# Test requirements (local and CI only, not installed in the API image)
+-r requirements.txt
+pytest==9.2.0
+pytest-cov==7.1.0
+pytest_asyncio==1.4.1
+httpx==0.28.1
+aiosqlite==0.22.1
