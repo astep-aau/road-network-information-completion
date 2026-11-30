@@ -31,22 +31,23 @@ from src.ml.models.graphsage.train_graphsage import prepare_data, train_graphsag
 # from the current values in those files. Settings that are not listed keep their value.
 # This is the follow-up to the sweep of 26 Nov 2026 (see graphsage_config.py). That sweep found that every form of
 # regularisation lowered the score and that the largest hidden size (512) won while still improving at epoch 500, so:
-# - Hidden size goes first, because it was the only setting that moved and is the one with most room left.
+# - Hidden size goes first, because it was the only setting that moved and is the one with most room left. 1024 is
+#   left out to keep the sweep short and because it may not fit in the memory of an 8 GB GPU.
 # - Dropout goes lower than before (0 and 0.1), since 0.2 was the smallest value tried and won.
 # - Learning rate drops 0.001 (clearly worse) and adds 0.02, to see if faster learning helps within config.EPOCHS.
 # - WEIGHT_DECAY is no longer swept: 0 clearly beat 5e-4 and 5e-3, so it stays at 0.
-# - CLASS_WEIGHT_POWER was tuned on an older GraphSAGE (0.5 beat 1), before the new features and group hiding.
+# - CLASS_WEIGHT_POWER was tuned on an older GraphSAGE (0.5 beat 1), before the new features and group hiding. 1 is
+#   left out, since it made GraphSAGE predict rare road types far too often (see src/ml/config.py).
 SWEEP = {
-    "WORKING_SPACE": [512, 768, 1024],
+    "WORKING_SPACE": [512, 768],
     "DROPOUT": [0.0, 0.1, 0.2],
     "LEARNING_RATE": [0.005, 0.01, 0.02],
-    "CLASS_WEIGHT_POWER": [0.0, 0.5, 1.0],
+    "CLASS_WEIGHT_POWER": [0.0, 0.5],
 }
 
-# The most rounds to run. A round tries every value of every setting once. The second round checks that the best value
-# of the first settings still holds once the later settings have changed. It never retrains a combination, and the
-# search stops early when a round changes no value, so it usually adds only a few runs.
-ROUNDS = 2
+# The most rounds to run. A round tries every value of every setting once. 2 would check that the best value of the
+# first settings still holds once the later settings have changed, but 1 keeps the sweep short enough to run.
+ROUNDS = 1
 
 # The seeds each combination is trained with. Kept separate from config.MODEL_SEEDS, which is shared with the other
 # models: the sweep needs several seeds to tell real differences from noise, also when the dev runs use only one.

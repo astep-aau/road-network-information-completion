@@ -44,11 +44,11 @@ def test_format_score_with_and_without_standard_deviation():
 
 
 # Runs the whole sweep with a stand-in for training that only predicts the validation set correctly when
-# CLASS_WEIGHT_POWER is 1. Checks that the sweep:
+# CLASS_WEIGHT_POWER is 0. Checks that the sweep:
 # - only trains on the training mask and chooses on the validation mask, never the test mask
 # - makes the class weights again for every CLASS_WEIGHT_POWER, from the training labels only
 # - trains every new combination once per seed in SWEEP_SEEDS, and never a combination twice
-# - finds CLASS_WEIGHT_POWER 1 as the best value
+# - finds CLASS_WEIGHT_POWER 0 as the best value
 # - saves every combination to the CSV, best first
 # - puts the settings back afterwards
 def test_sweep_finds_best_setting_and_saves_sorted_results(monkeypatch, tmp_path, capsys, sweep_graph):
@@ -72,7 +72,7 @@ def test_sweep_finds_best_setting_and_saves_sorted_results(monkeypatch, tmp_path
         train_calls.append((tuple(current_settings().values()), seed))
 
         predictions = torch.zeros_like(graph["y"])
-        if config.CLASS_WEIGHT_POWER == 1.0:
+        if config.CLASS_WEIGHT_POWER == 0.0:
             predictions[val_mask] = graph["y"][val_mask]
         return predictions, seed + 10
 
@@ -97,13 +97,13 @@ def test_sweep_finds_best_setting_and_saves_sorted_results(monkeypatch, tmp_path
     assert current_settings() == original
 
     output = capsys.readouterr().out
-    assert "  CLASS_WEIGHT_POWER = 1.0" in output.split("Best settings found")[1]
+    assert "  CLASS_WEIGHT_POWER = 0.0" in output.split("Best settings found")[1]
 
     # The CSV has one row per combination, best first, with the best epochs of every seed
     with (tmp_path / sweep_module.RESULTS_FILE).open(newline="") as file:
         rows = list(csv.DictReader(file))
     assert len(rows) == len(combinations)
-    assert float(rows[0]["CLASS_WEIGHT_POWER"]) == 1.0
+    assert float(rows[0]["CLASS_WEIGHT_POWER"]) == 0.0
     means = [float(row["macro_f1_mean"]) for row in rows]
     assert means == sorted(means, reverse=True)
     assert rows[0]["best_epochs"] == " ".join(str(seed + 10) for seed in sweep_module.SWEEP_SEEDS)
