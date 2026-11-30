@@ -6,7 +6,7 @@ on:
       - main
 
 jobs:
-  test-and-build:
+  unit-tests:
     runs-on: ubuntu-latest
 
     steps:
@@ -39,20 +39,19 @@ jobs:
           # files starting with a dot are skipped unless this is set
           include-hidden-files: true
 
+  docker-build:
+    # Checks that the API image still builds. It runs at the same time as the tests.
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
       - name: Build Docker image
         run: |
           docker build -t test-image:pr-${{ github.event.pull_request.number }} .
 
-      - name: Create summary
-        run: |
-          echo "## Build Summary" >> $GITHUB_STEP_SUMMARY
-          echo "Python dependencies installed" >> $GITHUB_STEP_SUMMARY
-          echo "Tests passed" >> $GITHUB_STEP_SUMMARY
-          echo "Docker image built successfully" >> $GITHUB_STEP_SUMMARY
-          echo "Ready to merge!" >> $GITHUB_STEP_SUMMARY
-        if: always()
-
-  db-integration-tests:
+  integration-tests:
     # Data layer tests against a real PostGIS database with the migrations from astep-aau/Database,
     # the repo that owns the schema. The schema drift test fails if src/db/models no longer match.
     runs-on: ubuntu-latest
@@ -119,9 +118,13 @@ jobs:
 
   coverage:
     # Combines the coverage of the unit and the integration tests. A line counts as covered if either of them runs it,
-    # so this is the real coverage. It is shown on the summary page of the workflow run.
-    needs: [test-and-build, db-integration-tests]
+    # so this is the real coverage. It is shown on the summary page of the workflow run and as a comment on the PR.
+    needs: [unit-tests, integration-tests]
     runs-on: ubuntu-latest
+    # pull-requests: write lets the job write the coverage comment on the PR
+    permissions:
+      contents: read
+      pull-requests: write
 
     steps:
       - name: Checkout Code
@@ -147,5 +150,29 @@ jobs:
         run: |
           coverage combine .coverage.unit .coverage.integration
           coverage report --show-missing
-          echo "## Coverage (unit + integration tests)" >> $GITHUB_STEP_SUMMARY
-          coverage report --format=markdown >> $GITHUB_STEP_SUMMARY
+          # the total in the title, and the table per file folded away under it
+          {
+            echo "## Coverage (unit + integration tests): $(coverage report --format=total)%"
+            echo
+            echo "<details><summary>Coverage per file</summary>"
+            echo
+            coverage report --format=markdown
+            echo
+            echo "</details>"
+          } > coverage-comment.md
+          cat coverage-comment.md >> $GITHUB_STEP_SUMMARY
+
+      - name: Comment the coverage on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
+        run: |
+          # The comment starts with a hidden marker, so the next run finds it and updates it instead of adding a new one
+          marker="<!-- coverage-report -->"
+          body="$marker"$'\n'"$(cat coverage-comment.md)"
+          comment_id=$(gh api "$COMMENTS" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/${{ github.repository }}/issues/comments/$comment_id" -f body="$body"
+          else
+            gh api --method POST "$COMMENTS" -f body="$body"
+          fi
