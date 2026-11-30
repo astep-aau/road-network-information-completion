@@ -178,13 +178,25 @@ def add_traffic(segment, traffic):
 def load_segments():
     # The training scripts are not async, so this function runs the async database code for them
     edges, traffic = asyncio.run(read_from_database())
-    return edges_to_segments(edges, traffic)
+
+    print("Constructing road segments and combining traffic information...")
+    segments = edges_to_segments(edges, traffic)
+    print(f"Constructed {len(segments)} road segments.")
+
+    return segments
 
 
 async def read_from_database():
+    print("Loading road network and road-type labels from the database...")
     edges = await read_edges()
-    # this one takes a minute or two, because it goes through all the traversals
+    print(f"Loaded {len(edges)} directed road segments.")
+
+    # Aggregate traffic information from all traversals.
+    print("Loading and aggregating trajectory information from the database...")
     traffic = await read_traffic()
+    print(f"Loaded traffic information for {len(traffic)} directed road segments.")
+
     # close the connections, because asyncio.run closes the event loop they belong to
     await engine.dispose()
+
     return edges, traffic
