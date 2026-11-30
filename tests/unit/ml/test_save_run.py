@@ -9,7 +9,10 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 import torch
 
-from src.db.repositories import AttributeRepository, ModelRunRepository
+from src.db.create_road_type_labels import LABEL_RULE_VERSION
+from src.db.models import MetricLevel, Partition
+from src.db.repositories import (AttributeRepository, EpochRepository, FeatureSetRepository, MetricRepository,
+                                 ModelRunRepository, PredictionRepository, SplitRepository)
 from src.ml import config, save_run
 from src.ml.data.road_graph_builder import ROAD_CLASSES
 
@@ -197,3 +200,104 @@ def test_fail_run_when_saving_is_on(saving_on, monkeypatch):
     save_run.fail_run(8)
 
     fail_run.assert_awaited_once_with(8)
+
+
+# Replaces the SplitRepository functions find_or_create_split uses. Two splits are saved already, and split 2 has
+# the assignments {1: "train", 2: "val"}.
+@pytest.fixture
+def saved_splits(monkeypatch):
+    partitions = {1: {"train": [1], "val": [2], "test": [3]}, 2: {"train": [1], "val": [2]}}
+    create_split = AsyncMock(return_value=SimpleNamespace(split_id=9))
+    monkeypatch.setattr(SplitRepository, "get_all",
+                        AsyncMock(return_value=[SimpleNamespace(split_id=1), SimpleNamespace(split_id=2)]))
+    monkeypatch.setattr(SplitRepository, "get_partitions", AsyncMock(side_effect=lambda split_id: partitions[split_id]))
+    monkeypatch.setattr(SplitRepository, "create_split", create_split)
+    return create_split
+
+
+# Checks that a split with exactly the same assignments is found again instead of saved twice
+def test_find_or_create_split_reuses_the_same_split(saved_splits):
+    split_id = asyncio.run(save_run.find_or_create_split(Mock(), 3, "random", {1: "train", 2: "val"}))
+
+    assert split_id == 2
+    saved_splits.assert_not_awaited()
+
+
+# Checks that a new split is saved when no saved split has the same assignments
+def test_find_or_create_split_saves_a_new_split(saved_splits):
+    split_id = asyncio.run(save_run.find_or_create_split(Mock(), 3, "random", {1: "val", 2: "train"}))
+
+    assert split_id == 9
+    saved_splits.assert_awaited_once_with("random", {1: "val", 2: "train"}, 3)
+
+
+# Checks that a run is saved with the feature set of the models and the current label rule
+def test_create_run_saves_a_running_run(monkeypatch):
+    get_or_create = AsyncMock(return_value=SimpleNamespace(feature_set_id=4))
+    start_run = AsyncMock(return_value=SimpleNamespace(run_id=8))
+    monkeypatch.setattr(FeatureSetRepository, "get_or_create", get_or_create)
+    monkeypatch.setattr(ModelRunRepository, "start_run", start_run)
+
+    run_id = asyncio.run(save_run.create_run(Mock(), 3, 5, "GraphSAGE", 0, {"dropout": 0.2}))
+
+    assert run_id == 8
+    get_or_create.assert_awaited_once_with(save_run.FEATURE_SET_NAME, save_run.FEATURE_SET_VERSION,
+                                           save_run.FEATURE_NAMES)
+    start_run.assert_awaited_once_with(3, LABEL_RULE_VERSION, 5, 4, "GraphSAGE", 0, {"dropout": 0.2})
+
+
+# Replaces every repository function save_results uses, and returns them so a test can see how they were called.
+# The saved run has the settings {"dropout": 0.2}.
+@pytest.fixture
+def results_repositories(monkeypatch):
+    repositories = {
+        "run": SimpleNamespace(hyperparameters={"dropout": 0.2}),
+        "get": AsyncMock(),
+        "finish_run": AsyncMock(),
+        "create_epoch": AsyncMock(),
+        "save_metrics": AsyncMock(),
+        "save_predictions": AsyncMock(),
+    }
+    repositories["get"].return_value = repositories["run"]
+    monkeypatch.setattr(ModelRunRepository, "get", repositories["get"])
+    monkeypatch.setattr(ModelRunRepository, "finish_run", repositories["finish_run"])
+    monkeypatch.setattr(EpochRepository, "create", repositories["create_epoch"])
+    monkeypatch.setattr(MetricRepository, "save_metrics", repositories["save_metrics"])
+    monkeypatch.setattr(PredictionRepository, "save_predictions", repositories["save_predictions"])
+    return repositories
+
+
+# Checks a whole run: the best epoch is added to the settings, and the training curve, the scores and the
+# predictions are saved before the run is marked as finished
+def test_save_results_saves_everything(results_repositories):
+    history = [{"epoch": 1, "train_loss": 1.5, "val_macro_f1": None},
+               {"epoch": 2, "train_loss": 1.0, "val_macro_f1": 0.5}]
+    scores = {"precision": 0.4, "recall": 0.5, "f1": 0.6}
+    results = {"val": {"macro_f1": 0.5, "accuracy": 0.6, "grouped_macro_f1": 0.7, "per_class": {"primary": scores}}}
+
+    asyncio.run(save_run.save_results(Mock(), 8, {"primary": 10}, [11, 12], [10, 10], results, history, best_epoch=2))
+
+    assert results_repositories["run"].hyperparameters == {"dropout": 0.2, "best_epoch": 2}
+    assert [call.kwargs["epoch"] for call in results_repositories["create_epoch"].await_args_list] == [1, 2]
+    # The overall scores, the scores of primary (with its class_id) and the macro-F1 over the coarse categories
+    assert [call.args for call in results_repositories["save_metrics"].await_args_list] == [
+        (8, Partition.VAL, MetricLevel.FINE, {"macro_f1": 0.5, "accuracy": 0.6}),
+        (8, Partition.VAL, MetricLevel.FINE, {"precision": 0.4, "recall": 0.5, "f1": 0.6}),
+        (8, Partition.VAL, MetricLevel.COARSE, {"macro_f1": 0.7}),
+    ]
+    assert results_repositories["save_metrics"].await_args_list[1].kwargs == {"class_id": 10}
+    results_repositories["save_predictions"].assert_awaited_once_with(8, [11, 12], [10, 10])
+    results_repositories["finish_run"].assert_awaited_once_with(8)
+
+
+# Checks that a run without a best epoch, a training curve or grouped scores is still saved and finished
+def test_save_results_without_the_optional_parts(results_repositories):
+    results = {"test": {"macro_f1": 0.5, "accuracy": 0.6, "per_class": {}}}
+
+    asyncio.run(save_run.save_results(Mock(), 8, {}, [11], [10], results, history=None, best_epoch=None))
+
+    results_repositories["get"].assert_not_awaited()
+    results_repositories["create_epoch"].assert_not_awaited()
+    results_repositories["save_metrics"].assert_awaited_once_with(8, Partition.TEST, MetricLevel.FINE,
+                                                                  {"macro_f1": 0.5, "accuracy": 0.6})
+    results_repositories["finish_run"].assert_awaited_once_with(8)
