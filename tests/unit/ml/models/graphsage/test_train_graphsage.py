@@ -318,6 +318,61 @@ def test_loss_only_on_the_hidden_group(small_road_network, few_epochs, known_mas
     # 2 labels per step (the hidden group), 15 steps
     assert len(training_spies["loss_labels"]) == 2 * 15
 
+# Checks that disabling neighbour label features leaves the original feature tensor unchanged during training,
+# validation and prediction. The neighbour label shares must not be calculated at all.
+def test_without_neighbour_labels_uses_only_original_features(small_road_network, few_epochs, known_masks, monkeypatch):
+    graph, train_mask, val_mask, class_weights, labels = small_road_network
+    monkeypatch.setattr(sage_config, "VALIDATE_EVERY", 1)
+
+    recorded_features = []
+    real_model = train_module.GraphSAGE
+
+    # A forward pre-hook runs before every model call. inputs[0] is the feature tensor passed to forward().
+    def record_features(model, inputs):
+        recorded_features.append(inputs[0].detach().clone())
+
+    # Create the real model and attach the hook so we can inspect its input features.
+    def spy_model(*args):
+        model = real_model(*args)
+        model.register_forward_pre_hook(record_features)
+        return model
+
+    monkeypatch.setattr(train_module, "GraphSAGE", spy_model)
+
+    predictions, _ = train_graphsage(
+        graph, train_mask, val_mask, class_weights, labels, seed=0, include_neighbour_labels=False
+    )
+
+    # No calls to neighbour_label_shares, and every model call receives only the original features.
+    assert known_masks == []
+
+    # 3 training calls and 1 validation call per epoch, plus the final prediction call.
+    assert len(recorded_features) == 5 * (3 + 1) + 1
+    assert all(torch.equal(features, graph["x"]) for features in recorded_features)
+    assert predictions.shape == (len(graph["y"]),)
+
+
+# Checks that disabling neighbour label features does not change the group-based training schedule.
+# Each epoch must still perform 3 weight updates, with 2 training segments in each group.
+def test_without_neighbour_labels_keeps_group_training(small_road_network, few_epochs, training_spies, monkeypatch):
+    graph, train_mask, val_mask, class_weights, labels = small_road_network
+
+    optimizer_steps = []
+    real_step = torch.optim.Adam.step
+
+    # Record every optimizer step before calling the real method to update the weights.
+    def spy_step(self, *args, **kwargs):
+        optimizer_steps.append(True)
+        return real_step(self, *args, **kwargs)
+
+    monkeypatch.setattr(torch.optim.Adam, "step", spy_step)
+
+    train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed=0, include_neighbour_labels=False)
+
+    # 5 epochs with 3 groups per epoch, and 2 segments in each group.
+    assert len(optimizer_steps) == 5 * 3
+    assert len(training_spies["loss_scores"]) == 5 * 3
+    assert all(scores.shape[0] == 2 for scores in training_spies["loss_scores"])
 
 def test_groups_must_be_at_least_two(small_road_network, few_epochs, monkeypatch):
     graph, train_mask, val_mask, class_weights, labels = small_road_network
