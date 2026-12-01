@@ -14,7 +14,7 @@ from src.ml.models.graphsage import graphsage_config
 from src.ml.models.graphsage.train_graphsage import prepare_data as prepare_graphsage_data, train_graphsage
 
 # Select which model to evaluate: "mlp", "graphsage", or "both".
-MODEL = "both"
+MODEL = "graphsage"
 
 # Select the MLP hyperparameters to use for all feature sets.
 MLP_HYPERPARAMETERS = {
