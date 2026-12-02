@@ -9,14 +9,27 @@ from src.ml import config
 from src.ml.data.road_graph_builder import ROAD_CLASSES
 from src.ml.evaluation import evaluate, summarize_runs
 from src.ml.models.mlp import mlp_config
-from src.ml.models.mlp.train_mlp import prepare_data, train_mlp
+from src.ml.models.mlp.train_mlp import prepare_data as prepare_mlp_data, train_mlp
+from src.ml.models.graphsage import graphsage_config
+from src.ml.models.graphsage.train_graphsage import prepare_data as prepare_graphsage_data, train_graphsage
+
+# Select which model to evaluate: "mlp", "graphsage", or "both".
+MODEL = "graphsage"
 
 # Select the MLP hyperparameters to use for all feature sets.
 MLP_HYPERPARAMETERS = {
-    "working_space": 256,
-    "dropout": 0.5,
+    "working_space": 512,
+    "dropout": 0.0,
+    "learning_rate": 0.02,
+    "class_weight_power": 0.0,
+}
+
+# Select the GraphSAGE hyperparameters to use for all feature sets.
+GRAPHSAGE_HYPERPARAMETERS = {
+    "working_space": 512,
+    "dropout": 0.2,
     "learning_rate": 0.01,
-    "class_weight_power": 0.5,
+    "class_weight_power": 0.0,
 }
 
 # Feature columns: original features (0-3), trajectory features (4-9),
@@ -28,11 +41,25 @@ FEATURE_SETS = {
     "complete": list(range(18)),
 }
 
-# Keep the ablation results separate from the hyperparameter sweep results.
-RESULTS_FILE = Path("artifacts/mlp_ablation_study.csv")
+"""Evaluate the selected model with different feature sets while keeping its hyperparameters fixed."""
+def run_ablation(model):
+    # Select the hyperparameters, configuration module and data preparation function.
+    if model == "mlp":
+        hyperparameters = MLP_HYPERPARAMETERS
+        model_config = mlp_config
+        prepare_data = prepare_mlp_data
+        expected_features = 18
+    elif model == "graphsage":
+        hyperparameters = GRAPHSAGE_HYPERPARAMETERS
+        model_config = graphsage_config
+        prepare_data = prepare_graphsage_data
+        expected_features = 10
+    else:
+        raise ValueError(f"Unknown model: {model}")
 
-"""Evaluate MLP with different feature sets while keeping its hyperparameters fixed."""
-def run_mlp_ablation():
+    # Keep each model's ablation results separate from the grid-search results.
+    results_file = Path(f"artifacts/{model}_ablation_study.csv")
+
     # Record the shared experimental settings so the results can be reproduced.
     settings = {
         "epochs": config.EPOCHS,
@@ -43,11 +70,17 @@ def run_mlp_ablation():
         "val_share": config.VAL_SHARE,
     }
 
+    # Record the GraphSAGE settings that remain fixed across feature sets.
+    if model == "graphsage":
+        settings["weight_decay"] = graphsage_config.WEIGHT_DECAY
+        settings["groups"] = graphsage_config.GROUPS
+        settings["validate_every"] = graphsage_config.VALIDATE_EVERY
+
     # Save the original settings so the temporary changes can be restored afterward.
     original_settings = (
-        mlp_config.WORKING_SPACE,
-        mlp_config.DROPOUT,
-        mlp_config.LEARNING_RATE,
+        model_config.WORKING_SPACE,
+        model_config.DROPOUT,
+        model_config.LEARNING_RATE,
         config.CLASS_WEIGHT_POWER,
     )
     experiment_rows = []
@@ -56,23 +89,24 @@ def run_mlp_ablation():
     # changes are restored afterward, even if an experiment fails.
     try:
         # Use the selected hyperparameters for every feature set.
-        mlp_config.WORKING_SPACE = MLP_HYPERPARAMETERS["working_space"]
-        mlp_config.DROPOUT = MLP_HYPERPARAMETERS["dropout"]
-        mlp_config.LEARNING_RATE = MLP_HYPERPARAMETERS["learning_rate"]
-        config.CLASS_WEIGHT_POWER = MLP_HYPERPARAMETERS["class_weight_power"]
+        model_config.WORKING_SPACE = hyperparameters["working_space"]
+        model_config.DROPOUT = hyperparameters["dropout"]
+        model_config.LEARNING_RATE = hyperparameters["learning_rate"]
+        config.CLASS_WEIGHT_POWER = hyperparameters["class_weight_power"]
 
-        # Prepare all 18 features once using the same split and preprocessing.
+        # Prepare the data once using the same split and preprocessing for every feature set.
+        # MLP prepares 18 features; GraphSAGE prepares 10 and adds neighbour labels during training.
         # Class weights use the selected power; the test mask (_) is not used.
         graph, train_mask, val_mask, _, class_weights, labels = prepare_data()
 
         # shape[1] returns the number of feature columns in the tensor.
-        # Ensure all 18 features are available before selecting individual feature sets.
-        if graph["x"].shape[1] != 18:
-            raise ValueError("The MLP ablation study expects 18 input features.")
+        # Ensure the expected features are available before selecting individual feature sets.
+        if graph["x"].shape[1] != expected_features:
+            raise ValueError(f"{model} data preparation must provide {expected_features} features.")
 
         # Display the hyperparameters and number of training runs before training.
-        print("\nMLP ablation study")
-        print(f"Hyperparameters: {MLP_HYPERPARAMETERS}")
+        print(f"\n{model} ablation study")
+        print(f"Hyperparameters: {hyperparameters}")
         print(f"Feature sets: {len(FEATURE_SETS)}")
         print(f"Model seeds: {config.MODEL_SEEDS}")
         print(f"Epochs per training run: {config.EPOCHS}")
@@ -83,19 +117,33 @@ def run_mlp_ablation():
         for feature_set, columns in FEATURE_SETS.items():
             print(f"\nFeature set: {feature_set} ({len(columns)} features)")
 
+            # For GraphSAGE, select only the normal features (columns 0-9).
+            # The training function adds the neighbour label features when requested.
+            selected_columns = columns
+            include_neighbour_labels = 10 in columns
+            if model == "graphsage":
+                selected_columns = [column for column in columns if column < 10]
+
             # copy() creates a new graph dictionary without copying its tensors.
             # Replace only x with the selected columns; keep labels and masks unchanged.
             feature_graph = graph.copy()
-            feature_graph["x"] = graph["x"][:, columns]
+            feature_graph["x"] = graph["x"][:, selected_columns]
 
             validation_results = []
             best_epochs = []
 
-            # Train a new MLP for every seed and evaluate only on the validation set.
+            # Train a new model for every seed and evaluate only on the validation set.
             for seed in config.MODEL_SEEDS:
-                predictions, best_epoch = train_mlp(
-                    feature_graph, train_mask, val_mask, class_weights, labels, seed
-                )
+                if model == "mlp":
+                    predictions, best_epoch = train_mlp(
+                        feature_graph, train_mask, val_mask, class_weights, labels, seed
+                    )
+                else:
+                    # GraphSAGE keeps its group-based training schedule for every feature set.
+                    predictions, best_epoch = train_graphsage(
+                        feature_graph, train_mask, val_mask, class_weights, labels, seed,
+                        include_neighbour_labels = include_neighbour_labels,
+                    )
 
                 # Evaluate the model using only the validation segments.
                 scores = evaluate(
@@ -125,7 +173,7 @@ def run_mlp_ablation():
             experiment_rows.append({
                 "feature_set": feature_set,
                 "input_features": len(columns),
-                **MLP_HYPERPARAMETERS,
+                **hyperparameters,
                 **settings,
                 "macro_f1_mean": summary["macro_f1"]["mean"],
                 "macro_f1_std": summary["macro_f1"]["std"],
@@ -142,21 +190,25 @@ def run_mlp_ablation():
     # This prevents the ablation study from leaving temporary hyperparameters in memory.
     finally:
         # Restore the original hyperparameters.
-        (mlp_config.WORKING_SPACE, mlp_config.DROPOUT,
-         mlp_config.LEARNING_RATE, config.CLASS_WEIGHT_POWER) = original_settings
+        (model_config.WORKING_SPACE, model_config.DROPOUT,
+         model_config.LEARNING_RATE, config.CLASS_WEIGHT_POWER) = original_settings
 
     # Create the results directory if it does not exist.
-    RESULTS_FILE.parent.mkdir(parents = True, exist_ok = True)
+    results_file.parent.mkdir(parents = True, exist_ok = True)
 
     # Open the CSV file in write mode and use the dictionary keys as column names.
-    # DictWriter() writes the column names followed by the results of each feature set.
-    with RESULTS_FILE.open("w", newline = "", encoding = "utf-8") as output:
+    # writeheader() writes the column names; writerows() writes the results of each feature set.
+    with results_file.open("w", newline = "", encoding = "utf-8") as output:
         writer = csv.DictWriter(output, fieldnames = experiment_rows[0].keys())
         writer.writeheader()
         writer.writerows(experiment_rows)
 
-    print(f"\nSaved results to {RESULTS_FILE}")
+    print(f"\nSaved results to {results_file}")
 
 # Run the ablation study when executed as a script, but not when imported.
 if __name__ == "__main__":
-    run_mlp_ablation()
+    if MODEL == "both":
+        run_ablation("mlp")
+        run_ablation("graphsage")
+    else:
+        run_ablation(MODEL)

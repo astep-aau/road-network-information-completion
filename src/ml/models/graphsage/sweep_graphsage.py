@@ -1,15 +1,12 @@
 # src/ml/models/graphsage/sweep_graphsage.py
 
-# Hyperparameter sweep: retests every GraphSAGE setting in SWEEP and prints which values scored best on the
-# validation set. Use this while tuning, instead of changing graphsage_config.py by hand between runs.
+# Hyperparameter sweep: trains GraphSAGE with every combination of the values in SWEEP and prints which combination
+# scored best on the validation set. Use this while tuning, instead of changing graphsage_config.py by hand between runs.
 # Like the development run, it only scores on the VALIDATION set. The test set is never used here.
 #
-# How it searches: trying every combination of every setting would take far too long (3 * 3 * 3 * 3 = 81
-# combinations, each trained with every seed for config.EPOCHS epochs). Instead it tunes one setting at a time, in the
-# order of SWEEP: it tries every value of the first setting, keeps the best one, then tries every value of the next
-# setting with that best value in place, and so on. The settings affect each other, so after the last setting it
-# starts again from the first one with all the best values in place (a new round). It stops after ROUNDS rounds, or
-# earlier when a whole round changes no value. A combination that was already trained is never trained again.
+# How it searches: it tries every combination (a full grid search), so settings that only work well together are not
+# missed. That makes the number of combinations the product of the number of values per setting (2 * 2 * 2 * 2 = 16
+# below), each trained with every seed in SWEEP_SEEDS for config.EPOCHS epochs. Keep the value lists short.
 #
 # Every run trains for config.EPOCHS epochs, the same as the dev and final runs, so the results hold for the model
 # that is actually used.
@@ -17,6 +14,7 @@
 import contextlib
 import csv
 import io
+import itertools
 import os
 
 from src.ml import config
@@ -26,28 +24,28 @@ from src.ml.evaluation import evaluate, summarize_runs
 from src.ml.models.graphsage import graphsage_config as sage_config
 from src.ml.models.graphsage.train_graphsage import prepare_data, train_graphsage
 
-# The settings to retest and the values to try for each, swept in this order. Every key must be the name of a setting
-# in graphsage_config.py, or CLASS_WEIGHT_POWER, which is in src/ml/config.py (see _settings_module). The search starts
-# from the current values in those files. Settings that are not listed keep their value.
-# This is the follow-up to the sweep of 26 Nov 2026 (see graphsage_config.py). That sweep found that every form of
-# regularisation lowered the score and that the largest hidden size (512) won while still improving at epoch 500, so:
-# - Hidden size goes first, because it was the only setting that moved and is the one with most room left. 1024 is
-#   left out to keep the sweep short and because it may not fit in the memory of an 8 GB GPU.
-# - Dropout goes lower than before (0 and 0.1), since 0.2 was the smallest value tried and won.
-# - Learning rate drops 0.001 (clearly worse) and adds 0.02, to see if faster learning helps within config.EPOCHS.
+# The settings to sweep and the values to try for each. Every key must be the name of a setting in graphsage_config.py,
+# or CLASS_WEIGHT_POWER, which is in src/ml/config.py (see _settings_module). Settings that are not listed keep their
+# value.
+# This is the follow-up to the sweep of 26 Nov 2026 (artifacts/graphsage_sweep.csv, see graphsage_config.py). That
+# sweep found that every form of regularisation lowered the score and that the largest hidden size (512) won while
+# still improving at epoch 500, so:
+# - Hidden size adds 768. 1024 is left out to keep the sweep short and because it may not fit in the memory of an
+#   8 GB GPU.
+# - Dropout tries 0 next to 0.2, since 0.2 was the smallest value tried and won (0.2 > 0.4 > 0.6). 0.1 is left out to
+#   keep the grid at 16 combinations: 0 and 0.2 already show whether dropout helps at all.
+# - Learning rate drops 0.005 and 0.001 and adds 0.02, to see if faster learning helps within config.EPOCHS. 0.005 tied
+#   with 0.01 (0.8752 vs 0.8762, within one standard deviation) while still improving at epoch 500 (best epochs 477 to
+#   499), and 0.001 was clearly worse. Both were measured at hidden size 256.
 # - WEIGHT_DECAY is no longer swept: 0 clearly beat 5e-4 and 5e-3, so it stays at 0.
 # - CLASS_WEIGHT_POWER was tuned on an older GraphSAGE (0.5 beat 1), before the new features and group hiding. 1 is
 #   left out, since it made GraphSAGE predict rare road types far too often (see src/ml/config.py).
 SWEEP = {
     "WORKING_SPACE": [512, 768],
-    "DROPOUT": [0.0, 0.1, 0.2],
-    "LEARNING_RATE": [0.005, 0.01, 0.02],
+    "DROPOUT": [0.0, 0.2],
+    "LEARNING_RATE": [0.01, 0.02],
     "CLASS_WEIGHT_POWER": [0.0, 0.5],
 }
-
-# The most rounds to run. A round tries every value of every setting once. 2 would check that the best value of the
-# first settings still holds once the later settings have changed, but 1 keeps the sweep short enough to run.
-ROUNDS = 1
 
 # The seeds each combination is trained with. Kept separate from config.MODEL_SEEDS, which is shared with the other
 # models: the sweep needs several seeds to tell real differences from noise, also when the dev runs use only one.
@@ -139,8 +137,10 @@ if __name__ == "__main__":
             raise ValueError(f"{name} is not a setting in graphsage_config.py")
 
     names = list(SWEEP)
-    print(f"Sweeping {', '.join(names)} with {len(SWEEP_SEEDS)} seeds and {config.EPOCHS} epochs per run, "
-          f"at most {ROUNDS} round(s)")
+    # itertools.product gives every combination of the value lists, as tuples in the order of SWEEP
+    combinations = list(itertools.product(*SWEEP.values()))
+    print(f"Sweeping {', '.join(names)}: {len(combinations)} combinations, {len(SWEEP_SEEDS)} seeds and "
+          f"{config.EPOCHS} epochs per run, {len(combinations) * len(SWEEP_SEEDS)} training runs")
 
     # The data is the same for every combination and seed, so it is prepared once.
     # The first _ is the test mask. It is not given a name, because it must not be used during tuning. The second _ is
@@ -148,56 +148,32 @@ if __name__ == "__main__":
     graph, train_mask, val_mask, _, _, labels = prepare_data()
     data = (graph, train_mask, val_mask, labels)
 
-    # The original values, so the settings can be put back after the sweep. They are also where the search starts.
+    # The original values, so the settings can be put back after the sweep
     original = {name: getattr(_settings_module(name), name) for name in names}
-    best = dict(original)
 
-    # Every combination trained so far, by its values in the order of SWEEP, so none is trained twice
-    trained = {}
+    # One result row per combination trained so far
+    trained = []
 
     try:
-        for round_number in range(1, ROUNDS + 1):
-            changed = False
-            for name in names:
-                print()
-                print(f"Round {round_number}, {name} (others: "
-                      + ", ".join(f"{other} = {best[other]}" for other in names if other != name) + ")")
-
-                # One row per value of this setting, with all other settings at their best value so far
-                step_rows = []
-                for value in SWEEP[name]:
-                    values = tuple(value if other == name else best[other] for other in names)
-                    if values in trained:
-                        print(f"  {name} = {value}: already trained, "
-                              f"validation macro-F1 {_format_score(trained[values]['summary']['macro_f1'])}")
-                    else:
-                        print(f"  {name} = {value}")
-                        trained[values] = _train_combination(data, values)
-                        _save_results(trained.values())
-                    step_rows.append((value, trained[values]))
-
-                # Keep the value with the best mean validation macro-F1
-                best_value = max(step_rows, key=lambda pair: pair[1]["summary"]["macro_f1"]["mean"])[0]
-                if best_value != best[name]:
-                    changed = True
-                print(f"  Best {name}: {best_value}")
-                best[name] = best_value
-
-            if not changed:
-                print()
-                print(f"Round {round_number} changed no value, so the search has settled")
-                break
+        for number, values in enumerate(combinations, start=1):
+            print()
+            print(f"[{number}/{len(combinations)}] "
+                  + ", ".join(f"{name} = {value}" for name, value in zip(names, values)))
+            trained.append(_train_combination(data, values))
+            _save_results(trained)
     finally:
         # Put the original settings back, also if the sweep was stopped with Ctrl+C or crashed
         for name, value in original.items():
             setattr(_settings_module(name), name, value)
 
+    best = max(trained, key=lambda row: row["summary"]["macro_f1"]["mean"])
+
     print()
     print(f"All combinations trained ({len(trained)}, {len(SWEEP_SEEDS)} seeds each, validation set, best first):")
-    _print_table(trained.values())
+    _print_table(trained)
     print("Best epochs close to config.EPOCHS mean the model was still improving when training stopped.")
     print()
     print("Best settings found (put these in graphsage_config.py, and CLASS_WEIGHT_POWER in src/ml/config.py):")
-    for name in names:
-        print(f"  {name} = {best[name]}")
+    for name, value in zip(names, best["values"]):
+        print(f"  {name} = {value}")
     print(f"Saved to {RESULTS_FILE}")

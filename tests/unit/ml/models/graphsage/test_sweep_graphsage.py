@@ -4,6 +4,7 @@
 # working folder instead, so the results file is written to a temporary folder.
 
 import csv
+import itertools
 import runpy
 import sys
 
@@ -52,7 +53,7 @@ def test_format_score_with_and_without_standard_deviation():
 # CLASS_WEIGHT_POWER is 0. Checks that the sweep:
 # - only trains on the training mask and chooses on the validation mask, never the test mask
 # - makes the class weights again for every CLASS_WEIGHT_POWER, from the training labels only
-# - trains every new combination once per seed in SWEEP_SEEDS, and never a combination twice
+# - trains every combination in the grid once per seed in SWEEP_SEEDS, and never a combination twice
 # - finds CLASS_WEIGHT_POWER 0 as the best value
 # - saves every combination to the CSV, best first
 # - puts the settings back afterwards
@@ -94,12 +95,8 @@ def test_sweep_finds_best_setting_and_saves_sorted_results(monkeypatch, tmp_path
     for values in combinations:
         assert [seed for trained, seed in train_calls if trained == values] == sweep_module.SWEEP_SEEDS
 
-    # One round tries every value of every setting, but the current best value of a setting was already trained in
-    # the step before, so each setting after the first adds one combination fewer than it has values. Later rounds
-    # only add combinations that were not trained yet, so they add at most that many again.
-    values_per_setting = [len(values) for values in sweep_module.SWEEP.values()]
-    one_round = values_per_setting[0] + sum(count - 1 for count in values_per_setting[1:])
-    assert one_round <= len(combinations) <= sweep_module.ROUNDS * one_round
+    # The grid search trains every combination of the values in SWEEP, in the order of itertools.product
+    assert combinations == list(itertools.product(*sweep_module.SWEEP.values()))
 
     # The settings are put back, so the sweep does not change later runs in the same Python session
     assert current_settings() == original
