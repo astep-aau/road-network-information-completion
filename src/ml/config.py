@@ -26,10 +26,11 @@ MODEL_SEEDS = list(range(AMOUNT_OF_SEEDS))
 # Number of training epochs. Each epoch runs the model on the whole graph once and changes the weights once.
 EPOCHS = 500
 
-# How strongly the class weights in the loss favour rare road types (see src/ml/class_weights.py). 1 gives the full
-# inverse-frequency weights, 0.5 their square root, 0 no weighting. With 1, GraphSAGE predicted rare types far too
-# often (e.g. many residential segments as living_street); 0.5 raised its validation macro-F1 from 0.370 to 0.402.
-CLASS_WEIGHT_POWER = 0.5
+# Controls how strongly the class weights in the loss favour rare road types.
+# 1 gives the full inverse-frequency weights, 0.5 their square root, and 0 no weighting.
+# The Sprint 4 grid searches showed that disabling class weighting improved
+# validation macro-F1 for both selected model configurations.
+CLASS_WEIGHT_POWER = 0.0
 
 # Save every run of the GraphSAGE and MLP run scripts (dev_run_* and final_testrun_*) in the database: the settings,
 # the training curve, the scores and the predictions (see src/ml/save_run.py). Set it to False to train without a
