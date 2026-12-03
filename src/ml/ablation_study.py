@@ -34,24 +34,15 @@ GRAPHSAGE_HYPERPARAMETERS = {
 
 # Feature columns: original features (0-3), trajectory features (4-9),
 # and neighbouring road-type features (10-17).
-"""DELETE THIS AFTER CONDUCTING THE TEST"""
-FEATURE_SETS = {
-    "neighbour_labels_only": list(range(10, 18)),
-    "trajectory_only": list(range(4, 10)),
-    "trajectory_neighbour_labels": list(range(4, 18)),
-}
-
-"""
 FEATURE_SETS = {
     "original": list(range(4)),
     "original_trajectory": list(range(10)),
     "original_neighbour_labels": list(range(4)) + list(range(10, 18)),
-    "complete": list(range(18)),
     "neighbour_labels_only": list(range(10, 18)),
     "trajectory_only": list(range(4, 10)),
     "trajectory_neighbour_labels": list(range(4, 18)),
+    "complete": list(range(18)),
 }
-"""
 
 """Evaluate the selected model with different feature sets while keeping its hyperparameters fixed."""
 def run_ablation(model):
