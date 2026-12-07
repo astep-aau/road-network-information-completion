@@ -3,7 +3,7 @@
 If you change the rule, use a new LABEL_RULE_VERSION instead of changing version 1.
 """
 
-# Chang the rule version to add a new labeling rule. Always increment by one
+# Change the rule version to add a new labeling rule. Always increment by one
 LABEL_RULE_VERSION = 1
 LABEL_RULE_DESCRIPTION = "highway tag, link roads merged into parent type, other tags not labelled"
 
