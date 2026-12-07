@@ -25,6 +25,5 @@ filterwarnings = [
 addopts = [
     "--verbose",
     "--cov=src",
-    "--cov-report=html",
     "--cov-report=term-missing"
 ]

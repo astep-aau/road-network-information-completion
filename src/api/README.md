@@ -162,7 +162,7 @@ tables. The models and repositories for it are in [src/db](../db/README.md).
 pytest tests/unit/api tests/integration/api -v
 
 # With coverage
-pytest tests/unit/api tests/integration/api --cov=src/api --cov-report=html
+pytest tests/unit/api tests/integration/api --cov=src/api --cov-report=term-missing
 ```
 
 ### Test Structure

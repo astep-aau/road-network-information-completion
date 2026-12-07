@@ -136,7 +136,7 @@ pytest tests/unit -v
 pytest tests/integration -v
 
 # With coverage report
-pytest tests/unit --cov=src --cov-report=html
+pytest tests/unit --cov=src --cov-report=term-missing
 ```
 
 ## Deployment
