@@ -7,8 +7,10 @@ If you change the rule, use a new LABEL_RULE_VERSION instead of changing version
 LABEL_RULE_VERSION = 1
 LABEL_RULE_DESCRIPTION = "highway tag, link roads merged into parent type, other tags not labelled"
 
-# The names must be the same as ROAD_CLASSES in src/ml/data/road_graph_builder.py, and the categories
-# the same as ROAD_GROUPS in src/ml/evaluation.py.
+# The road types we label, each with its coarse category. This is the only list: ROAD_CLASSES in
+# src/ml/data/road_graph_builder.py and ROAD_GROUPS in src/ml/evaluation.py are made from it.
+# The position of a road type is its label number in the ML code (motorway = 0, trunk = 1, ...). Only add new road
+# types at the end and never reorder, or the label numbers of saved runs no longer match.
 ROAD_CLASSES = {
     "motorway": "highways",
     "trunk": "highways",

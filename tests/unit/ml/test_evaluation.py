@@ -2,8 +2,8 @@ import statistics
 
 import pytest
 import torch
-from src.ml.evaluation import (evaluate, format_confusion_matrix, format_summary, grouped_evaluation, grouped_macro_f1,
-                               labels_in_data, majority_class_predictions, summarize_runs)
+from src.ml.evaluation import (ROAD_GROUPS, evaluate, format_confusion_matrix, format_summary, grouped_evaluation,
+                               grouped_macro_f1, labels_in_data, majority_class_predictions, summarize_runs)
 
 
 def test_labels_in_data_skips_unlabelled_and_missing_types():
@@ -44,6 +44,15 @@ def test_wrong_guess_of_other_type_does_not_add_it_to_macro_f1():
     y_pred = torch.tensor([0, 7, 1, 1])
     result = evaluate(y_true, y_pred, labels=[0, 1])
     assert list(result["per_class"].keys()) == [0, 1]
+
+
+def test_road_groups():
+    # The grouped scores in the report use these categories, so a change here changes the results.
+    assert ROAD_GROUPS == {
+        "highways": ["motorway", "trunk"],
+        "main_roads": ["primary", "secondary", "tertiary", "unclassified"],
+        "minor_roads": ["residential", "living_street"],
+    }
 
 
 def test_grouped_macro_f1_ignores_mix_ups_within_a_category():
