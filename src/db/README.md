@@ -2,7 +2,7 @@
 
 This is the code we use to talk to the database, both from the API and from the ML scripts.
 The database is PostGIS and the tables are made by the migrations in the
-[astep-aau/data](https://github.com/astep-aau/data) repo. We never create tables from this repo.
+[astep-aau/Database](https://github.com/astep-aau/Database) repo. We never create tables from this repo.
 
 ```
 src/db/
@@ -11,39 +11,21 @@ src/db/
 ├── exceptions.py   # NotFoundError
 ├── models/         # one class per table, they have to match the migrations
 ├── repositories/   # the functions we use to read and write data
-├── road_type_labels.py  # the rule for the road type labels
+├── road_type_labels.py  # the road types, their categories and the label rule
 └── scripts/        # code you run with python -m (check_connection, create_road_type_labels, create_trips)
 ```
 
 ## Connecting
 
-Everything is set with `DATABASE_URL` (see `.env.example`):
-
-| Where | DATABASE_URL |
-|---|---|
-| Local (docker in the data repo) | `postgresql+asyncpg://postgres:postgres@localhost:5432/data` |
-| On the server (k8s secret `db-secret`) | `postgresql+asyncpg://USER:PASSWORD@dataset-postgres.main.svc.cluster.local:5432/data` |
-| Server database from your own machine | run `kubectl port-forward svc/dataset-postgres -n main 5433:5432` and use port 5433 |
-
-When the API starts it checks that the database has run the migration in `EXPECTED_MIGRATION`
-(`config.py`). When the data repo gets new migrations, update the models and that line.
-
-To check that a connection works (local or server), run:
+Everything is set with `DATABASE_URL`. How to set it up, locally or against the server database, is in the
+[root README](../../README.md#database). To check that a connection works, run:
 
 ```bash
 python -m src.db.scripts.check_connection
 ```
 
-### Using the server database from your own machine
-
-1. Get a kubeconfig for the cluster from the group and check it works: `kubectl get svc -n main`
-2. Forward the database to your machine (keep this terminal open):
-   `kubectl port-forward svc/dataset-postgres -n main 5433:5432`
-3. Set `DATABASE_URL=postgresql+asyncpg://USER:PASSWORD@localhost:5433/data` in `.env`
-   (the user and password are in the `postgres-secret` secret in namespace `main`)
-4. Run `python -m src.db.scripts.check_connection`
-
-The API on the server uses the same database through the `db-secret` secret (see `k8s/secret.example.yaml`).
+When the API starts it checks that the database has run the migration in `EXPECTED_MIGRATION`
+(`config.py`). When the data repo gets new migrations, update the models and that line.
 
 ## Labels
 
@@ -55,8 +37,14 @@ python -m src.db.scripts.create_road_type_labels
 ```
 
 The ML code trains on these labels (`src/ml/data/database_loader.py` reads them). The rule is the
-highway tag, with link roads merged into their parent type. Segments with other tags get no label. The class ids are made by the database, so they are
-not the same as the index in `ROAD_CLASSES`. Always look classes up by name.
+highway tag, with link roads merged into their parent type. Segments with other tags get no label.
+
+The road types and their categories are listed once, in `road_type_labels.py`. The ML code makes its
+`ROAD_CLASSES` and `ROAD_GROUPS` from that list, so change it there only. The position of a road type is its
+label number in the ML code, so only add new road types at the end.
+
+The class ids are made by the database, so they are not the same as the index in `ROAD_CLASSES`. Always look
+classes up by name.
 
 ## Trips
 
