@@ -15,7 +15,7 @@ ROAD_CLASSES = {
     "primary": "main_roads",
     "secondary": "main_roads",
     "tertiary": "main_roads",
-    "unclassified": "minor_roads",
+    "unclassified": "main_roads",
     "residential": "minor_roads",
     "living_street": "minor_roads",
 }
