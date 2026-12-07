@@ -8,7 +8,7 @@ from src.db.models.base import SCHEMA, Base
 
 
 class Trip(Base):
-    # One taxi trip. Made from a row in public.trajectories by src/db/create_trips.py
+    # One taxi trip. Made from a row in public.trajectories by src/db/scripts/create_trips.py
     __tablename__ = "trip"
     __table_args__ = {"schema": SCHEMA}
 

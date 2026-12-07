@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 import torch
 
-from src.db.create_road_type_labels import LABEL_RULE_VERSION
+from src.db.road_type_labels import LABEL_RULE_VERSION
 from src.db.models import MetricLevel, Partition
 from src.db.repositories import (AttributeRepository, EpochRepository, FeatureSetRepository, MetricRepository,
                                  ModelRunRepository, PredictionRepository, SplitRepository)

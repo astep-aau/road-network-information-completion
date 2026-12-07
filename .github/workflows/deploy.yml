@@ -1,12 +1,19 @@
+# Puts the API on the server. On every push to main it builds the Docker image, pushes it to the GitHub Container
+# Registry (ghcr.io), and then has Kubernetes restart the API with the new image.
+# The tests do not run here: they already ran on the pull request (pr-build-and-test.yml) before it was merged.
+# Changes to this file only run after they are merged, so check the first run in the Actions tab. If a deploy fails,
+# the old version of the API keeps running.
 name: Build and Deploy
 
 on:
   push:
     branches:
       - main
+  # Adds a "Run workflow" button in the Actions tab, to deploy again without a new commit
   workflow_dispatch:
 
 env:
+  # Our namespace on the cluster: the part of the server the group is allowed to use
   K8S_NAMESPACE: cs-25-sw-5-06
 
 jobs:
@@ -14,17 +21,22 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Lets the job push the image to ghcr.io
       packages: write
+    # The image name, so the deploy job can use it without working it out again
+    outputs:
+      image: ${{ steps.repo.outputs.image }}
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
 
-      - name: Set lowercase repo name
+      # Docker image names must be lowercase, but GitHub names may contain capitals, so lowercase them first.
+      # Gives e.g. ghcr.io/astep-aau/road-network-information-completion
+      - name: Set lowercase image name
         id: repo
         run: |
-          echo "repo_lower=$(echo '${{ github.event.repository.name }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
-          echo "owner_lower=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
+          echo "image=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
@@ -33,19 +45,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Two tags: latest is the one Kubernetes runs (k8s/deployment.yaml), and the commit hash keeps every version,
+      # so an older one can be found again
       - name: Build and push Docker image
         uses: docker/build-push-action@v7
         with:
           context: .
           push: true
           tags: |
-            ghcr.io/${{ steps.repo.outputs.owner_lower }}/${{ steps.repo.outputs.repo_lower }}:latest
-            ghcr.io/${{ steps.repo.outputs.owner_lower }}/${{ steps.repo.outputs.repo_lower }}:${{ github.sha }}
+            ${{ steps.repo.outputs.image }}:latest
+            ${{ steps.repo.outputs.image }}:${{ github.sha }}
 
   deploy:
     needs: build-and-push
-    # Needs a self-hosted runner with kubectl access to the cluster.
-    # Enable by setting the repository variable DEPLOY_ENABLED=true.
+    # Runs on the group's own runner, because only it can reach the cluster with kubectl.
+    # Turned on with the repository variable DEPLOY_ENABLED=true (Settings > Secrets and variables > Actions).
     if: vars.DEPLOY_ENABLED == 'true'
     runs-on: self-hosted
     permissions:
@@ -54,15 +68,11 @@ jobs:
       KUBECONFIG: /etc/k3s-kubeconfig
 
     steps:
+      # Gets the k8s/ files that are applied below
       - name: Checkout Code
         uses: actions/checkout@v7
 
-      - name: Set lowercase repo name
-        id: repo
-        run: |
-          echo "repo_lower=$(echo '${{ github.event.repository.name }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
-          echo "owner_lower=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
-
+      # Stops early with a clear message if the runner has lost its access to the cluster
       - name: Check permissions
         run: |
           kubectl auth whoami
@@ -73,18 +83,21 @@ jobs:
           kubectl apply -f k8s/deployment.yaml -n "${{ env.K8S_NAMESPACE }}"
           kubectl apply -f k8s/service.yaml -n "${{ env.K8S_NAMESPACE }}"
 
+      # The image tag is always "latest", so Kubernetes sees no change and would keep running the old image.
+      # A restart makes it pull the image again (imagePullPolicy: Always in k8s/deployment.yaml) and get the new one.
       - name: Rollout restart deployment
         run: |
           kubectl rollout restart deployment/road-network-information-completion -n "${{ env.K8S_NAMESPACE }}"
 
+      # Waits until the new API is running, so the workflow fails (and shows red) if it does not start
       - name: Wait for rollout to complete
         run: |
           kubectl rollout status deployment/road-network-information-completion -n "${{ env.K8S_NAMESPACE }}" --timeout=10m
 
+      # Shown at the top of the workflow run on GitHub
       - name: Create deployment summary
         run: |
-          IMAGE="ghcr.io/${{ steps.repo.outputs.owner_lower }}/${{ steps.repo.outputs.repo_lower }}:latest"
           echo "## Deployment Summary" >> $GITHUB_STEP_SUMMARY
-          echo "Image built and pushed: \`${IMAGE}\`" >> $GITHUB_STEP_SUMMARY
+          echo "Image built and pushed: \`${{ needs.build-and-push.outputs.image }}:latest\`" >> $GITHUB_STEP_SUMMARY
           echo "Deployed to namespace: \`${{ env.K8S_NAMESPACE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "Rollout completed successfully" >> $GITHUB_STEP_SUMMARY

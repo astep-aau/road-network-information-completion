@@ -1,5 +1,14 @@
-# ML requirements (training only, not installed in the API image)
+# Packages for training the models and for the tests in tests/unit/ml. Not in the Docker image: torch is very large
+# (several GB with GPU support), and the API never imports src/ml.
+
+# The ML code reads the data from the database through src/db, so it needs those packages too
 -r requirements.txt
+
+# Tensors, the training loop and the MLP
 torch==2.14.1
+# The GraphSAGE layer (SAGEConv in src/ml/models/graphsage/graphsage_model.py)
 torch_geometric==2.8.1
+# The scores: macro-F1, accuracy and the confusion matrix (src/ml/evaluation.py)
 scikit-learn==1.9.1
+# Used directly in src/ml/evaluation.py. scikit-learn installs it anyway, but listing it pins the version we use.
+numpy==2.5.4

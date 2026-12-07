@@ -1,37 +1,36 @@
-# Python
+# Files that are left out of the Docker image. The Dockerfile copies the whole repo (COPY . .), and the image only
+# runs the API, so everything else stays out to keep the image small and free of local settings.
+
+# Python caches and virtual environments. Python rebuilds the caches by itself, and the image installs its own
+# packages from requirements.txt, so your local .venv is not needed (and would not work on Linux anyway).
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
 venv/
 .venv/
-env/
-*.egg-info/
 
-# Git
+# Git and editor settings, only used while developing
 .git/
 .gitignore
-
-# IDE
 .vscode/
 .idea/
 
-# Testing
+# Tests, test output and docs. The tests run in CI on every PR, never inside the image, so the image does not need them.
 tests/
+.pytest_cache/
+.coverage
 *.md
 
-# Data, training outputs and ML code (the image only serves the API)
+# Data, training outputs and ML code (the API never imports src/ml)
 data/
 artifacts/
 src/ml/
 requirements-ml.txt
 requirements-dev.txt
 
-# Kubernetes
+# Kubernetes files. They are applied with kubectl from outside the container, the API never reads them.
 k8s/
 kubeconfig.yaml
 
-# Environment
+# Local settings. On the server, DATABASE_URL comes from the secret db-secret instead.
 .env
 .env.*

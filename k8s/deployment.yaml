@@ -1,12 +1,18 @@
+# Tells Kubernetes how to run the API on the server: which image, which settings, how much CPU and memory, and how
+# to check that it is healthy. The deploy workflow (.github/workflows/deploy.yml) applies it on every push to main.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: road-network-information-completion
   namespace: cs-25-sw-5-06
 spec:
+  # One copy of the API is enough for the front end
   replicas: 1
+  # Stop the old copy before starting the new one. Running both at once during a deploy would go over our
+  # namespace's CPU and memory quota. The cost: the API is down for a moment on every deploy.
   strategy:
     type: Recreate
+  # The label that ties this deployment, its pods and k8s/service.yaml together
   selector:
     matchLabels:
       app: road-network-information-completion
@@ -17,20 +23,27 @@ spec:
     spec:
       containers:
       - name: road-network-information-completion
+        # Built by the deploy workflow. "Always" pulls the image on every start, because the tag "latest" does not
+        # change between versions.
         image: ghcr.io/astep-aau/road-network-information-completion:latest
         imagePullPolicy: Always
         ports:
         - containerPort: 8000
+        # All settings of the API on the server (src/db/config.py and src/api/main.py read them)
         env:
+        # Info logs instead of debug logs
         - name: ENV
           value: "cluster"
+        # false is already the default. It is here so you can see where to turn on SQL logging on the server.
         - name: DEBUG
           value: "false"
+        # Comes from the secret db-secret, so the password is never in Git (see k8s/secret.example.yaml)
         - name: DATABASE_URL
           valueFrom:
             secretKeyRef:
               name: db-secret
               key: DATABASE_URL
+        # requests: what the API is guaranteed. limits: the most it may use; above the memory limit it is restarted.
         resources:
           requests:
             memory: "512Mi"
@@ -38,12 +51,14 @@ spec:
           limits:
             memory: "1Gi"
             cpu: "600m"
+        # Restarts the API if it stops answering, e.g. because it hangs. GET /health/live (src/api/routes/health.py).
         livenessProbe:
           httpGet:
             path: /health/live
             port: 8000
           initialDelaySeconds: 30
           periodSeconds: 30
+        # Sends no traffic to the API until it can reach the database. GET /health/ready runs a query.
         readinessProbe:
           httpGet:
             path: /health/ready

@@ -19,7 +19,7 @@ import asyncio
 
 from sqlalchemy import select
 
-from src.db.create_road_type_labels import LABEL_RULE_VERSION
+from src.db.road_type_labels import LABEL_RULE_VERSION
 from src.db.engine import engine, session_scope
 from src.db.models import AttributeClass, MetricLevel, Partition
 from src.db.repositories import (AttributeRepository, EpochRepository, FeatureSetRepository, MetricRepository,

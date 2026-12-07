@@ -27,8 +27,10 @@ async def test_health_liveness(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_health_readiness(client: AsyncClient):
+async def test_health_readiness(client: AsyncClient, fake_session):
     """Test GET /health/ready checks database connectivity"""
+    # Arrange: fake_session answers every query, like a database that is up
+
     # Act
     response = await client.get("/health/ready")
 
@@ -38,6 +40,7 @@ async def test_health_readiness(client: AsyncClient):
     assert data["status"] == "ready"
     assert data["database"] == "connected"
     assert data["service"] == "Road-Network-Information-Completion API"
+    fake_session.execute.assert_awaited_once()
 
 
 @pytest.mark.asyncio

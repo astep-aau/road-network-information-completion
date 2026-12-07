@@ -1,5 +1,9 @@
 {
-    // Adds the repo root to Python's import path, so the play button can find "src" imports
+    // Shared VS Code settings for everyone in the group (the only file in .vscode/ that is committed, see .gitignore).
+
+    // Adds the repo root to Python's import path, so the play button can find "src" imports.
+    // The play button runs a file directly (python path/to/file.py) instead of `python -m` from the repo root,
+    // so without this every "from src... import" would fail. One entry per operating system.
     "terminal.integrated.env.osx": {
         "PYTHONPATH": "${workspaceFolder}"
     },
@@ -9,5 +13,8 @@
     "terminal.integrated.env.windows": {
         "PYTHONPATH": "${workspaceFolder}"
     },
+    // Loads the variables in .env into every new VS Code terminal. Our code reads DATABASE_URL etc. from .env by
+    // itself, but ML_DEVICE (src/ml/device.py) is only read from the environment, so this is what makes
+    // ML_DEVICE=cpu in .env work when you run a script from a VS Code terminal.
     "python.terminal.useEnvFile": true
 }

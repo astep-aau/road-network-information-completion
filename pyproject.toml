@@ -1,30 +1,24 @@
-[build-system]
-requires = ["setuptools>=45", "wheel"]
-build-backend = "setuptools.build_meta"
-
-[project]
-name = "road-network-information-completion"
-version = "0.1.0"
-
+# Settings for pytest. They apply to every `pytest` run, locally and in CI, so the commands stay short.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# Lets the tests import our code as `from src... import ...` from the repo root, without installing the project
 pythonpath = ["."]
-python_files = "test_*.py"
-python_classes = "Test*"
-python_functions = "test_*"
+
+# Lets async tests run without marking each one with @pytest.mark.asyncio. Most of the db and api code is async.
 asyncio_mode = "auto"
+# Each test gets its own event loop. This is the default already, but pytest-asyncio warns until it is set.
 asyncio_default_fixture_loop_scope = "function"
-markers = [
-    "db_integration: needs a Postgres database with the astep-aau/data migrations (set TEST_DATABASE_URL)",
-]
+
 # Hide deprecation warnings from libraries we cannot fix ourselves. Our own warnings are still shown.
 filterwarnings = [
     "ignore::DeprecationWarning:torch_geometric.*",
     "ignore:`torch.jit.script` is deprecated:FutureWarning",
 ]
+
+# Added to every run: list every test by name, and print which lines in src/ no test runs (the coverage report)
 addopts = [
     "--verbose",
     "--cov=src",
-    "--cov-report=html",
     "--cov-report=term-missing"
 ]

@@ -4,8 +4,8 @@
 # Segment objects for the RoadGraphBuilder.
 #
 # The road segments are in the attribute_prediction.segment view and the labels in attribute_prediction.segment_label.
-# The labels are made by src/db/create_road_type_labels.py, so run that first on a new database.
-# The traffic features come from attribute_prediction.traversal, which is made by src/db/create_trips.py.
+# The labels are made by src/db/scripts/create_road_type_labels.py, so run that first on a new database.
+# The traffic features come from attribute_prediction.traversal, which is made by src/db/scripts/create_trips.py.
 
 import asyncio
 import json
