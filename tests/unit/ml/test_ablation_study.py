@@ -162,17 +162,37 @@ def test_ablation_evaluates_all_feature_sets(ablation_case, monkeypatch, tmp_pat
     # Otherwise, an incorrect feature definition in the ablation study could also appear in the test expectations.
     if model == "mlp":
         # MLP receives all selected columns directly and does not require extra training arguments.
-        expected_columns = [list(range(4)), list(range(10)), list(range(4)) + list(range(10, 18)), list(range(18))]
-        expected_arguments = [{}, {}, {}, {}]
+        expected_columns = [
+            list(range(4)),
+            list(range(10)),
+            list(range(4)) + list(range(10, 18)),
+            list(range(10, 18)),
+            list(range(4, 10)),
+            list(range(4, 18)),
+            list(range(18)),
+        ]
+        expected_arguments = [{}, {}, {}, {}, {}, {}, {}]
     else:
         # GraphSAGE receives only the original and trajectory columns.
-        # The last two feature sets enable the eight neighbour label features inside train_graphsage().
-        expected_columns = [list(range(4)), list(range(10)), list(range(4)), list(range(10))]
-        expected_arguments = [{"include_neighbour_labels": enabled} for enabled in [False, False, True, True]]
+        # Feature sets containing neighbour label features enable their construction inside train_graphsage().
+        # When only neighbour label features are used, the graph contains no initial feature columns.
+        expected_columns = [
+            list(range(4)),
+            list(range(10)),
+            list(range(4)),
+            [],
+            list(range(4, 10)),
+            list(range(4, 10)),
+            list(range(10)),
+        ]
+        expected_arguments = [
+            {"include_neighbour_labels": enabled}
+            for enabled in [False, False, True, True, False, True, True]
+        ]
 
-    # Verify that data is prepared only once and each of the four feature sets is evaluated with both seeds.
+    # Verify that data is prepared only once and each of the seven feature sets is evaluated with both seeds.
     assert len(prepare_calls) == 1
-    assert len(train_calls) == 8
+    assert len(train_calls) == 14
 
     # enumerate() provides the index and column list of each expected feature set.
     # Since each feature set has two training runs, index * 2 + seed locates its recorded training call.
@@ -196,12 +216,18 @@ def test_ablation_evaluates_all_feature_sets(ablation_case, monkeypatch, tmp_pat
     with results_file.open(newline = "", encoding = "utf-8") as csv_file:
         rows = list(csv.DictReader(csv_file))
 
-    # Verify that all four feature sets were saved in the expected order, with the correct input feature counts.
+    # Verify that all seven feature sets were saved in the expected order, with the correct input feature counts.
     # For GraphSAGE, the counts must include neighbour label features when enabled.
     assert [row["feature_set"] for row in rows] == [
-        "original", "original_trajectory", "original_neighbour_labels", "complete"
+        "original",
+        "original_trajectory",
+        "original_neighbour_labels",
+        "neighbour_labels_only",
+        "trajectory_only",
+        "trajectory_neighbour_labels",
+        "complete",
     ]
-    assert [int(row["input_features"]) for row in rows] == [4, 10, 12, 18]
+    assert [int(row["input_features"]) for row in rows] == [4, 10, 12, 8, 6, 14, 18]
 
     # Check that each CSV row contains the correct hyperparameters, experimental settings, and evaluation results.
     for row in rows:
