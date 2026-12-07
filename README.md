@@ -25,8 +25,11 @@ cd road-network-information-completion
 
 ### 2. Install the Python packages
 
+A virtual environment (`.venv`) keeps this project's packages apart from your other projects, so the exact versions
+in the requirements files never clash with anything else on your machine.
+
 ```bash
-python3.13 -m venv .venv
+python3.13 -m venv .venv               # on Windows: py -3.13 -m venv .venv
 source .venv/bin/activate              # on Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt -r requirements-ml.txt
 ```
@@ -94,6 +97,9 @@ The final test runs, the hyperparameter sweeps and the ablation study are in [sr
 pytest tests/unit                      # no database needed, CI runs these on every PR
 pytest tests/integration               # needs the database (TEST_DATABASE_URL in .env), every test is rolled back
 ```
+
+The integration tests are only skipped when `TEST_DATABASE_URL` is not set. `.env.example` sets it, so if the database
+is not running, they fail with connection errors: start it first (step 3).
 
 Every run also prints a coverage report: which lines in `src/` the tests never ran (set in `pyproject.toml`).
 

@@ -1,13 +1,19 @@
+# Gives the API a fixed name and port inside the cluster. Pods get a new address every time they restart, so other
+# services (e.g. the front end) call this name instead: http://road-network-information-completion-service
+# (or ...-service.cs-25-sw-5-06 from another namespace). The deploy workflow applies it together with deployment.yaml.
 apiVersion: v1
 kind: Service
 metadata:
   name: road-network-information-completion-service
   namespace: cs-25-sw-5-06
 spec:
+  # Sends the traffic to the pods with this label, i.e. the API from k8s/deployment.yaml
   selector:
     app: road-network-information-completion
+  # Callers use the normal HTTP port 80, the API listens on 8000 inside its container
   ports:
   - protocol: TCP
     port: 80
     targetPort: 8000
+  # Only reachable from inside the cluster, not from the internet
   type: ClusterIP

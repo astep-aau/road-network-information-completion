@@ -1,3 +1,7 @@
+# Checks every pull request to main before it can be merged: the unit tests, the integration tests against a real
+# database, and that the Docker image still builds. The jobs run at the same time. The coverage job waits for both
+# test jobs and posts the combined coverage on the PR.
+# A PR that changes this file is checked with the changed version, so changes can be tried out safely on a PR.
 name: PR Build / Test
 
 on:
@@ -23,13 +27,15 @@ jobs:
           pip install --no-cache-dir -r requirements-ml.txt -r requirements-dev.txt
 
       - name: Run unit tests
-        # the code imports the database engine, which needs a DATABASE_URL. The unit tests never connect to it.
-        # COVERAGE_FILE gives the coverage data its own name, so the coverage job can combine it with the integration tests
+        # The code creates the database engine when it is imported, and that needs a DATABASE_URL. An in-memory SQLite
+        # database is enough, because the unit tests never connect to it.
+        # COVERAGE_FILE gives the coverage data its own name, so the coverage job can combine it with the integration tests.
+        # --verbose and the coverage flags come from pyproject.toml.
         env:
           DATABASE_URL: "sqlite+aiosqlite:///:memory:"
           COVERAGE_FILE: .coverage.unit
         run: |
-          pytest tests/unit -v --cov=src --cov-report=term
+          pytest tests/unit
 
       - name: Upload unit test coverage
         uses: actions/upload-artifact@v7
@@ -56,6 +62,7 @@ jobs:
     # the repo that owns the schema. The schema drift test fails if src/db/models no longer match.
     runs-on: ubuntu-latest
 
+    # A PostGIS database that runs next to the job for as long as the job runs, and is thrown away afterwards
     services:
       postgres:
         image: postgis/postgis:18-3.6
@@ -65,6 +72,7 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
+        # The steps only start once the database answers, instead of failing because it is still starting up
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d data"
           --health-interval 5s
@@ -88,10 +96,12 @@ jobs:
 
       - name: Install dependencies
         # requirements-ml.txt (which includes requirements.txt), because tests/integration/ml/test_save_run.py tests
-        # saving the model runs, and the ML code needs torch
+        # saving the model runs, and the ML code needs torch.
+        # psycopg2-binary is the database driver the migration script of the data repo uses.
         run: |
           pip install --no-cache-dir -r requirements-ml.txt -r requirements-dev.txt psycopg2-binary
 
+      # Creates the tables, exactly like the data repo does for the real database
       - name: Apply migrations
         env:
           POSTGRES_HOST: localhost
@@ -102,12 +112,14 @@ jobs:
           python data-repo/migrations/apply_migrations.py
 
       - name: Run integration tests
+        # DATABASE_URL because the code needs one when it is imported (see the unit tests), and TEST_DATABASE_URL
+        # because the integration tests only run when it is set. Both point at the database above.
         env:
           DATABASE_URL: "postgresql+asyncpg://postgres:postgres@localhost:5432/data"
           TEST_DATABASE_URL: "postgresql+asyncpg://postgres:postgres@localhost:5432/data"
           COVERAGE_FILE: .coverage.integration
         run: |
-          pytest tests/integration -v --cov=src --cov-report=term
+          pytest tests/integration
 
       - name: Upload integration test coverage
         uses: actions/upload-artifact@v7
@@ -136,6 +148,8 @@ jobs:
         with:
           python-version: '3.13'
 
+      # Only coverage is needed to combine the reports, not the whole project. The version is the one pytest-cov
+      # installs in the test jobs, because the data files of different coverage versions may not fit together.
       - name: Install coverage
         run: |
           pip install --no-cache-dir coverage==7.17.0
