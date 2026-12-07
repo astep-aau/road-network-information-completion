@@ -42,7 +42,7 @@ async def test_segments_with_prediction(db_client, session, run):
     road_type = await AttributeRepository(session).get_by_name("road_type")
     classes = await AttributeRepository(session).get_classes(road_type.attribute_id)
     if not classes:
-        pytest.skip("No road type classes, run python -m src.db.create_road_type_labels")
+        pytest.skip("No road type classes, run python -m src.db.scripts.create_road_type_labels")
     session.add(Prediction(run_id=run.run_id, segment_id=FAKE_ID, predicted_class_id=classes[0].class_id))
     await session.flush()
 

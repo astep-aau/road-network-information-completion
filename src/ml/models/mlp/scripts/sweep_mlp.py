@@ -1,4 +1,4 @@
-# src/ml/models/mlp/sweep_mlp.py
+# src/ml/models/mlp/scripts/sweep_mlp.py
 
 """Compare MLP hyperparameters using validation results across multiple model seeds."""
 

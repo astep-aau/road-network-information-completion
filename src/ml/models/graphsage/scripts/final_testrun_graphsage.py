@@ -1,4 +1,4 @@
-# src/ml/models/graphsage/final_testrun_graphsage.py
+# src/ml/models/graphsage/scripts/final_testrun_graphsage.py
 
 # Final test run: trains GraphSAGE and scores it on the TEST set. Run this only ONCE, at the very end, after all
 # settings are chosen on the validation set with dev_run_graphsage.py. If the test score is used to change anything,

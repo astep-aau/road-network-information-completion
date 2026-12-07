@@ -1,21 +1,13 @@
-"""Tests for src/db/create_road_type_labels.py that do not need a database (the repositories are mocked)."""
+"""Tests for src/db/scripts/create_road_type_labels.py that do not need a database (the repositories are mocked)."""
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from src.db import create_road_type_labels as labels_script
-from src.db.create_road_type_labels import LABEL_RULE_VERSION, ROAD_CLASSES, road_type_from_tag
+from src.db.scripts import create_road_type_labels as labels_script
+from src.db.road_type_labels import LABEL_RULE_VERSION, ROAD_CLASSES
 from src.db.repositories import AttributeRepository, LabelRepository, SegmentRepository
-
-
-def test_road_type_from_tag():
-    assert road_type_from_tag("residential") == "residential"
-    assert road_type_from_tag("primary_link") == "primary"  # link roads are merged
-    assert road_type_from_tag("service") is None  # rare type
-    assert road_type_from_tag("['residential', 'unclassified']") is None  # more than one tag
-    assert road_type_from_tag(None) is None
 
 
 @pytest.fixture

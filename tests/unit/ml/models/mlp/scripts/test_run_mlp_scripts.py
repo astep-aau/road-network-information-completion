@@ -16,8 +16,8 @@ from src.ml import config
 @pytest.mark.parametrize(
     ("module_name", "evaluation_partition", "partition_name"),
     [
-        ("src.ml.models.mlp.dev_run_mlp", "validation", "Validation"),
-        ("src.ml.models.mlp.final_testrun_mlp", "test", "Test"),
+        ("src.ml.models.mlp.scripts.dev_run_mlp", "validation", "Validation"),
+        ("src.ml.models.mlp.scripts.final_testrun_mlp", "test", "Test"),
     ],
 )
 def test_run_script_scores_the_correct_partition(

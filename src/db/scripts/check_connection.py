@@ -1,7 +1,7 @@
 """Small script to check that we can connect to the database in DATABASE_URL.
 
 Run it from the repo root:
-    python -m src.db.check_connection
+    python -m src.db.scripts.check_connection
 
 It works for both the local docker database and the server database (through kubectl port-forward).
 It prints which database we are connected to, if the migrations are up to date, and how many
@@ -34,7 +34,7 @@ async def main():
             labels = await connection.scalar(text("SELECT count(*) FROM attribute_prediction.segment_label"))
             print(f"Segments: {segments}, labels: {labels}")
             if labels == 0:
-                print("There are no labels yet, run: python -m src.db.create_road_type_labels")
+                print("There are no labels yet, run: python -m src.db.scripts.create_road_type_labels")
     except Exception as error:
         print(f"FAILED: {error}")
     finally:

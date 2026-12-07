@@ -1,11 +1,11 @@
-"""Tests for the batching in src/db/create_trips.py, without a database (the queries are mocked). The SQL itself is
-tested against a real database in tests/integration/db/test_create_trips.py."""
+"""Tests for the batching in src/db/scripts/create_trips.py, without a database (the queries are mocked). The SQL itself is
+tested against a real database in tests/integration/db/scripts/test_create_trips.py."""
 
 from unittest.mock import AsyncMock
 
 import pytest
 
-from src.db import create_trips
+from src.db.scripts import create_trips
 
 
 async def test_taxis_are_done_in_batches(fake_database, monkeypatch, capsys):

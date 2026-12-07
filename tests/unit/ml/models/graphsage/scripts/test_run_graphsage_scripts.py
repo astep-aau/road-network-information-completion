@@ -16,8 +16,8 @@ from src.ml import config
 @pytest.mark.parametrize(
     ("module_name", "scored_set", "set_name"),
     [
-        ("src.ml.models.graphsage.dev_run_graphsage", "validation", "Validation"),
-        ("src.ml.models.graphsage.final_testrun_graphsage", "test", "Test"),
+        ("src.ml.models.graphsage.scripts.dev_run_graphsage", "validation", "Validation"),
+        ("src.ml.models.graphsage.scripts.final_testrun_graphsage", "test", "Test"),
     ],
 )
 def test_run_script_scores_the_correct_set(monkeypatch, capsys, fake_database, module_name, scored_set, set_name):
@@ -100,7 +100,7 @@ def test_crashed_training_is_marked_as_failed(monkeypatch, fake_database):
     monkeypatch.setattr(train_module, "train_graphsage", crashing_train)
 
     with pytest.raises(RuntimeError, match="out of memory"):
-        runpy.run_module("src.ml.models.graphsage.dev_run_graphsage", run_name="__main__")
+        runpy.run_module("src.ml.models.graphsage.scripts.dev_run_graphsage", run_name="__main__")
 
     # The first seed was started and marked as failed. The second seed never started, because the script stopped.
     assert len(fake_database["started"]) == 1

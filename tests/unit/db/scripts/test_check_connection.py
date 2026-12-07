@@ -1,11 +1,11 @@
-"""Tests for src/db/check_connection.py that do not need a database (the engine is mocked)."""
+"""Tests for src/db/scripts/check_connection.py that do not need a database (the engine is mocked)."""
 
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from src.db import check_connection
+from src.db.scripts import check_connection
 from src.db.config import EXPECTED_MIGRATION
 
 
@@ -51,7 +51,7 @@ async def test_tells_how_to_make_labels_when_there_are_none(fake_engine, capsys)
 
     await check_connection.main()
 
-    assert "python -m src.db.create_road_type_labels" in capsys.readouterr().out
+    assert "python -m src.db.scripts.create_road_type_labels" in capsys.readouterr().out
 
 
 async def test_prints_failed_and_closes_the_connections(fake_engine, capsys):

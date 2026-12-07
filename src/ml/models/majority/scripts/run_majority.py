@@ -1,4 +1,4 @@
-# src/ml/models/majority/run_majority.py
+# src/ml/models/majority/scripts/run_majority.py
 
 # Majority-class baseline (report: Evaluation Protocol). Always predicts the most frequent road type of the training
 # segments and scores that on the validation and test sets, so the candidate models can be compared against it.

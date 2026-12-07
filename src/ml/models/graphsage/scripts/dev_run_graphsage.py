@@ -1,4 +1,4 @@
-# src/ml/models/graphsage/dev_run_graphsage.py
+# src/ml/models/graphsage/scripts/dev_run_graphsage.py
 
 # Development run: trains GraphSAGE and scores it on the VALIDATION set. Use this while developing and tuning.
 # The test set is never used here; see final_testrun_graphsage.py.

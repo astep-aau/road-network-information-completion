@@ -10,14 +10,14 @@ import sys
 
 import pytest
 import torch
-import src.ml.models.graphsage.sweep_graphsage as sweep_module
+import src.ml.models.graphsage.scripts.sweep_graphsage as sweep_module
 import src.ml.models.graphsage.train_graphsage as train_module
 from src.ml import config
 from src.ml.class_weights import compute_class_weights
 from src.ml.data.road_graph_builder import ROAD_CLASSES
 from src.ml.models.graphsage import graphsage_config as sage_config
 
-SWEEP_MODULE = "src.ml.models.graphsage.sweep_graphsage"
+SWEEP_MODULE = "src.ml.models.graphsage.scripts.sweep_graphsage"
 
 # The tiny test graph is missing some road types, so evaluate() warns about it on every run. That warning is tested
 # in tests/unit/ml/test_evaluation.py, so it is hidden here.

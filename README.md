@@ -58,10 +58,10 @@ that is not set, from the `.env` file in the repo root.
 cp .env.example .env
 
 # Check the connection
-python -m src.db.check_connection
+python -m src.db.scripts.check_connection
 
 # Save the road type classes and the label of every segment (only needed once per database)
-python -m src.db.create_road_type_labels
+python -m src.db.scripts.create_road_type_labels
 ```
 
 ### Using the server database from your machine
@@ -74,7 +74,7 @@ kubectl port-forward svc/dataset-postgres -n main 5433:5432
 ```
 
 Then set `DATABASE_URL=postgresql+asyncpg://USER:PASSWORD@localhost:5433/data` in `.env` and run
-`python -m src.db.check_connection`. The username and password are in the secret `postgres-secret`
+`python -m src.db.scripts.check_connection`. The username and password are in the secret `postgres-secret`
 in namespace `main`. Change the port back to 5432 to use the local database again.
 
 ### Setting DATABASE_URL on the server
@@ -121,7 +121,7 @@ See [src/api/README.md](src/api/README.md) for detailed setup instructions and
 pip install -r requirements-ml.txt
 
 # Train and evaluate GraphSAGE (needs the database with the map and labels, see "Database" above)
-python -m src.ml.models.graphsage.dev_run_graphsage
+python -m src.ml.models.graphsage.scripts.dev_run_graphsage
 ```
 
 See [src/ml/README.md](src/ml/README.md).

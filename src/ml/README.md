@@ -4,6 +4,8 @@ Model training for road type prediction.
 
 ## Structure
 
+Code you run with `python -m` lives in a `scripts/` folder. Everything else is code the scripts import.
+
 ```
 src/ml/
 ├── data/
@@ -12,19 +14,26 @@ src/ml/
 │   └── split_graph.py          # Splits the labelled segments into train, validation and test, random or spatial (shared by all models)
 ├── models/
 │   ├── majority/
-│   │   └── run_majority.py     # Majority-class baseline: always predicts the most frequent training road type
+│   │   └── scripts/
+│   │       └── run_majority.py # Majority-class baseline: always predicts the most frequent training road type
 │   ├── mlp/
 │   │   ├── mlp_config.py       # MLP settings (hidden size, dropout, learning rate)
 │   │   ├── mlp_model.py        # The MLP model: same shape as GraphSAGE, but only uses each segment's own features
 │   │   ├── train_mlp.py        # Prepares the data and trains the MLP (used by the two run scripts)
-│   │   ├── dev_run_mlp.py      # Development run: trains the MLP and scores it on the validation set
-│   │   └── final_testrun_mlp.py # Final run: scores the MLP on the test set, only once at the very end
+│   │   └── scripts/
+│   │       ├── dev_run_mlp.py       # Development run: trains the MLP and scores it on the validation set
+│   │       ├── final_testrun_mlp.py # Final run: scores the MLP on the test set, only once at the very end
+│   │       └── sweep_mlp.py         # Hyperparameter sweep for the MLP
 │   └── graphsage/
 │       ├── graphsage_config.py # GraphSAGE settings (hidden size, dropout, learning rate)
 │       ├── graphsage_model.py  # The GraphSAGE model
 │       ├── train_graphsage.py  # Prepares the data and trains GraphSAGE (used by the two run scripts)
-│       ├── dev_run_graphsage.py        # Development run: trains GraphSAGE and scores it on the validation set
-│       └── final_testrun_graphsage.py  # Final run: scores GraphSAGE on the test set, only once at the very end
+│       └── scripts/
+│           ├── dev_run_graphsage.py       # Development run: trains GraphSAGE and scores it on the validation set
+│           ├── final_testrun_graphsage.py # Final run: scores GraphSAGE on the test set, only once at the very end
+│           └── sweep_graphsage.py         # Hyperparameter sweep for GraphSAGE
+├── scripts/
+│   └── ablation_study.py       # Feature ablation study for the MLP and GraphSAGE
 ├── class_weights.py            # Shared class weights for the loss, so rare road types count more
 ├── config.py                   # Settings shared by all models (split, epochs)
 └── evaluation.py               # Shared evaluation: macro-F1, accuracy, per-class and grouped scores
@@ -37,10 +46,10 @@ The road network and the labels are read from the database (`public.osm_edges` a
 needs the map from the data repo and the labels, which you make with:
 
 ```bash
-python -m src.db.create_road_type_labels
+python -m src.db.scripts.create_road_type_labels
 ```
 
-The traffic features come from the `traversal` table, so run `python -m src.db.create_trips` first as well.
+The traffic features come from the `traversal` table, so run `python -m src.db.scripts.create_trips` first as well.
 See [src/db/README.md](../db/README.md) for how to set up the database.
 
 ## Features
@@ -83,13 +92,13 @@ Loading the traffic takes about a minute, because it goes through all 34 million
 From the repository root:
 
 ```bash
-python -m src.ml.models.graphsage.dev_run_graphsage
+python -m src.ml.models.graphsage.scripts.dev_run_graphsage
 ```
 
 Only once, at the very end, after all settings are chosen on the validation set:
 
 ```bash
-python -m src.ml.models.graphsage.final_testrun_graphsage
+python -m src.ml.models.graphsage.scripts.final_testrun_graphsage
 ```
 
 ## Running the MLP
@@ -97,19 +106,19 @@ python -m src.ml.models.graphsage.final_testrun_graphsage
 The MLP is the non-graph counterpart of GraphSAGE: same layers, training loop, class weights and seeds, but it never looks at connected segments. Comparing the two shows how much the graph structure helps.
 
 ```bash
-python -m src.ml.models.mlp.dev_run_mlp
+python -m src.ml.models.mlp.scripts.dev_run_mlp
 ```
 
 Only once, at the very end:
 
 ```bash
-python -m src.ml.models.mlp.final_testrun_mlp
+python -m src.ml.models.mlp.scripts.final_testrun_mlp
 ```
 
 ## Running the majority-class baseline
 
 ```bash
-python -m src.ml.models.majority.run_majority
+python -m src.ml.models.majority.scripts.run_majority
 ```
 
 It has no randomness and nothing to tune, so it runs once and is scored on both the validation and the test set. Every model should clearly beat its macro-F1.

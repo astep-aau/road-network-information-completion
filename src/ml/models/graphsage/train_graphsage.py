@@ -29,7 +29,7 @@ def prepare_data():
     builder = RoadGraphBuilder(segments)
     graph = builder.get_static_components()
 
-    # The labels come from the database (src/db/create_road_type_labels.py). Link roads get the label of their
+    # The labels come from the database (src/db/scripts/create_road_type_labels.py). Link roads get the label of their
     # parent type. These segments have no label:
     # - Segments with several road types at once (e.g. "['residential', 'tertiary']" or
     #   "['motorway_link', 'primary_link']"), because OSMnx merged road pieces of different types into one edge.

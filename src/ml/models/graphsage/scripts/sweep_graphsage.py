@@ -1,4 +1,4 @@
-# src/ml/models/graphsage/sweep_graphsage.py
+# src/ml/models/graphsage/scripts/sweep_graphsage.py
 
 # Hyperparameter sweep: trains GraphSAGE with every combination of the values in SWEEP and prints which combination
 # scored best on the validation set. Use this while tuning, instead of changing graphsage_config.py by hand between runs.

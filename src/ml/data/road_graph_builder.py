@@ -5,7 +5,7 @@ import torch
 import torch.nn.functional as F
 
 # The road types we want to predict. A segment's label is the position of its road type in this list.
-# The labels themselves come from the database (made by src/db/create_road_type_labels.py), where link
+# The labels themselves come from the database (made by src/db/scripts/create_road_type_labels.py), where link
 # roads are already merged into their parent type, e.g. "primary_link" -> "primary".
 ROAD_CLASSES = ["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified",
                 "residential", "living_street"]

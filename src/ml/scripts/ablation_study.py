@@ -1,4 +1,4 @@
-# src/ml/ablation_study.py
+# src/ml/scripts/ablation_study.py
 
 """Investigate the contribution of different feature categories using validation results."""
 

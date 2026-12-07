@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, select, text
 
-from src.db.create_trips import create_trips_for_taxis, get_taxi_ids
+from src.db.scripts.create_trips import create_trips_for_taxis, get_taxi_ids
 from src.db.models import Traversal, Trip
 from tests.integration.conftest import SEGMENT_IDS
 

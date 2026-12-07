@@ -1,4 +1,4 @@
-# tests/unit/ml/test_ablation_study.py
+# tests/unit/ml/scripts/test_ablation_study.py
 
 """Regression tests for the feature ablation study without real data or model training."""
 
@@ -6,7 +6,8 @@
 import csv
 import pytest
 import torch
-from src.ml import ablation_study as ablation_module, config
+from src.ml import config
+from src.ml.scripts import ablation_study as ablation_module
 from src.ml.models.mlp import mlp_config
 from src.ml.models.graphsage import graphsage_config
 

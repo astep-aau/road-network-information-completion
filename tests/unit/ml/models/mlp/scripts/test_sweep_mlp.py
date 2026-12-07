@@ -1,4 +1,4 @@
-# tests/unit/ml/models/mlp/test_sweep_mlp.py
+# tests/unit/ml/models/mlp/scripts/test_sweep_mlp.py
 
 """Test MLP hyperparameter sweeps without running full training experiments."""
 
@@ -8,7 +8,7 @@ import itertools
 from pathlib import Path
 import pytest
 import torch
-import src.ml.models.mlp.sweep_mlp as sweep_module
+import src.ml.models.mlp.scripts.sweep_mlp as sweep_module
 from src.ml import config
 from src.ml.class_weights import compute_class_weights
 from src.ml.data.road_graph_builder import ROAD_CLASSES

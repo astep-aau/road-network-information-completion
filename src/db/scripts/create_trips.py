@@ -1,5 +1,5 @@
 # Script that fills the trip and traversal tables from the raw taxi data (public.trajectories).
-# Run it with: python -m src.db.create_trips
+# Run it with: python -m src.db.scripts.create_trips
 # Old trips are deleted first, so it is fine to run it again.
 #
 # Every trajectory becomes one trip, and every road point in it becomes one traversal.
