@@ -16,6 +16,7 @@ import csv
 import io
 import itertools
 import os
+import time
 
 from src.ml import config
 from src.ml.class_weights import compute_class_weights
@@ -27,24 +28,16 @@ from src.ml.models.graphsage.train_graphsage import prepare_data, train_graphsag
 # The settings to sweep and the values to try for each. Every key must be the name of a setting in graphsage_config.py,
 # or CLASS_WEIGHT_POWER, which is in src/ml/config.py (see _settings_module). Settings that are not listed keep their
 # value.
-# This is the follow-up to the sweep of 26 Nov 2026 (artifacts/graphsage_sweep.csv, see graphsage_config.py). That
-# sweep found that every form of regularisation lowered the score and that the largest hidden size (512) won while
-# still improving at epoch 500, so:
-# - Hidden size adds 768. 1024 is left out to keep the sweep short and because it may not fit in the memory of an
-#   8 GB GPU.
-# - Dropout tries 0 next to 0.2, since 0.2 was the smallest value tried and won (0.2 > 0.4 > 0.6). 0.1 is left out to
-#   keep the grid at 16 combinations: 0 and 0.2 already show whether dropout helps at all.
-# - Learning rate drops 0.005 and 0.001 and adds 0.02, to see if faster learning helps within config.EPOCHS. 0.005 tied
-#   with 0.01 (0.8752 vs 0.8762, within one standard deviation) while still improving at epoch 500 (best epochs 477 to
-#   499), and 0.001 was clearly worse. Both were measured at hidden size 256.
-# - WEIGHT_DECAY is no longer swept: 0 clearly beat 5e-4 and 5e-3, so it stays at 0.
-# - CLASS_WEIGHT_POWER was tuned on an older GraphSAGE (0.5 beat 1), before the new features and group hiding. 1 is
-#   left out, since it made GraphSAGE predict rare road types far too often (see src/ml/config.py).
+# Group hiding sweep (Dec 2026): the effect of the number of group hiding groups, with every other setting at the final
+# values in graphsage_config.py (chosen by the sweeps of 26 Nov and 30 Nov 2026, artifacts/graphsage_sweep.csv and
+# artifacts/graphsage_sweep_2.csv, all with GROUPS = 10).
+# - With G groups, 1/G of the training labels is hidden at a time, so fewer groups means the neighbour label shares in
+#   training look less like when predicting (where only the missing labels are hidden).
+# - Every group is one weight update, so G also sets the number of updates per epoch, and the time per epoch grows
+#   about linearly with G. Some of the difference between values can therefore come from the extra updates.
+# - 2 is the smallest value allowed (see graphsage_config.py).
 SWEEP = {
-    "WORKING_SPACE": [512, 768],
-    "DROPOUT": [0.0, 0.2],
-    "LEARNING_RATE": [0.01, 0.02],
-    "CLASS_WEIGHT_POWER": [0.0, 0.5],
+    "GROUPS": [2, 5, 10, 20],
 }
 
 # The seeds each combination is trained with. Kept separate from config.MODEL_SEEDS, which is shared with the other
@@ -54,7 +47,7 @@ SWEEP_SEEDS = [0, 1, 2]
 # The table is also saved here, so the results are kept after the terminal is closed. The artifacts folder is git-ignored.
 # It is saved again after every combination, so the results so far are kept if the sweep is stopped early.
 # A new name for each sweep, so the results of the earlier sweeps are not overwritten.
-RESULTS_FILE = "artifacts/graphsage_sweep_2.csv"
+RESULTS_FILE = "artifacts/graphsage_group_hiding_sweep.csv"
 
 
 def _settings_module(name):
@@ -84,6 +77,8 @@ def _train_combination(data, values):
 
     results = []
     best_epochs = []
+    # Training time per seed, because more groups also means slower training
+    started = time.perf_counter()
     for seed in SWEEP_SEEDS:
         # Hide the two lines per epoch that train_graphsage prints, so the sweep output stays readable
         with contextlib.redirect_stdout(io.StringIO()):
@@ -94,9 +89,11 @@ def _train_combination(data, values):
         best_epochs.append(best_epoch)
         print(f"    Seed {seed}: best epoch {best_epoch}, validation macro-F1 {result['macro_f1']:.4f}")
 
+    minutes_per_run = (time.perf_counter() - started) / 60 / len(SWEEP_SEEDS)
+
     summary = summarize_runs(results)
-    print(f"    Validation macro-F1: {_format_score(summary['macro_f1'])}")
-    return {"values": values, "summary": summary, "best_epochs": best_epochs}
+    print(f"    Validation macro-F1: {_format_score(summary['macro_f1'])}, {minutes_per_run:.1f} minutes per run")
+    return {"values": values, "summary": summary, "best_epochs": best_epochs, "minutes_per_run": minutes_per_run}
 
 
 def _save_results(rows):
@@ -105,13 +102,15 @@ def _save_results(rows):
     os.makedirs(os.path.dirname(RESULTS_FILE), exist_ok=True)
     with open(RESULTS_FILE, "w", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow(list(SWEEP) + ["macro_f1_mean", "macro_f1_std", "accuracy_mean", "accuracy_std", "best_epochs"])
+        writer.writerow(list(SWEEP) + ["macro_f1_mean", "macro_f1_std", "accuracy_mean", "accuracy_std", "best_epochs",
+                                       "minutes_per_run"])
         for row in sorted(rows, key=lambda row: row["summary"]["macro_f1"]["mean"], reverse=True):
             summary = row["summary"]
             writer.writerow(list(row["values"])
                             + [summary["macro_f1"]["mean"], summary["macro_f1"]["std"],
                                summary["accuracy"]["mean"], summary["accuracy"]["std"],
-                               " ".join(str(epoch) for epoch in row["best_epochs"])])
+                               " ".join(str(epoch) for epoch in row["best_epochs"]),
+                               row.get("minutes_per_run")])
 
 
 def _print_table(rows):

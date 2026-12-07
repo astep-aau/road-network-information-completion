@@ -66,6 +66,9 @@ def test_sweep_finds_best_setting_and_saves_sorted_results(monkeypatch, tmp_path
                         lambda: (graph, train_mask, val_mask, test_mask, weights, labels))
 
     train_calls = []
+    # Only the combination of the last value of every setting predicts the validation set perfectly, so it must win.
+    # Read from SWEEP, so the test works whichever settings the sweep is set up for.
+    winner = {name: values[-1] for name, values in sweep_module.SWEEP.items()}
 
     def fake_train(prepared_graph, training, validation, class_weights, used_labels, seed):
         assert prepared_graph is graph
@@ -78,7 +81,7 @@ def test_sweep_finds_best_setting_and_saves_sorted_results(monkeypatch, tmp_path
         train_calls.append((tuple(current_settings().values()), seed))
 
         predictions = torch.zeros_like(graph["y"])
-        if config.CLASS_WEIGHT_POWER == 0.0:
+        if current_settings() == winner:
             predictions[val_mask] = graph["y"][val_mask]
         return predictions, seed + 10
 
@@ -102,13 +105,14 @@ def test_sweep_finds_best_setting_and_saves_sorted_results(monkeypatch, tmp_path
     assert current_settings() == original
 
     output = capsys.readouterr().out
-    assert "  CLASS_WEIGHT_POWER = 0.0" in output.split("Best settings found")[1]
+    for name, value in winner.items():
+        assert f"  {name} = {value}" in output.split("Best settings found")[1]
 
     # The CSV has one row per combination, best first, with the best epochs of every seed
     with (tmp_path / sweep_module.RESULTS_FILE).open(newline="") as file:
         rows = list(csv.DictReader(file))
     assert len(rows) == len(combinations)
-    assert float(rows[0]["CLASS_WEIGHT_POWER"]) == 0.0
+    assert {name: rows[0][name] for name in winner} == {name: str(value) for name, value in winner.items()}
     means = [float(row["macro_f1_mean"]) for row in rows]
     assert means == sorted(means, reverse=True)
     assert rows[0]["best_epochs"] == " ".join(str(seed + 10) for seed in sweep_module.SWEEP_SEEDS)
