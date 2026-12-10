@@ -17,7 +17,7 @@ from src.db.models.base import (
 
 
 class FeatureSet(Base):
-    # A list of input features with a name and a version, e.g. "geometry" version 1
+    """A list of input features with a name and a version, e.g. "geometry" version 1"""
     __tablename__ = "feature_set"
     __table_args__ = {"schema": SCHEMA}
 
@@ -27,7 +27,7 @@ class FeatureSet(Base):
 
 
 class FeatureSetFeature(Base):
-    # One feature in a feature set
+    """One feature in a feature set"""
     __tablename__ = "feature_set_feature"
     __table_args__ = {"schema": SCHEMA}
 
@@ -36,9 +36,10 @@ class FeatureSetFeature(Base):
 
 
 class ModelRun(Base):
-    # One training run of a model. Saves everything we need to run it again
-    # (which split, features, seed, hyperparameters and git commit).
-    # When a run is deleted the database also deletes its epochs, metrics and predictions.
+    """One training run of a model. Saves everything we need to run it again
+    (which split, features, seed, hyperparameters and git commit).
+    When a run is deleted the database also deletes its epochs, metrics and predictions.
+    """
     __tablename__ = "model_run"
     __table_args__ = (
         ForeignKeyConstraint(
@@ -62,7 +63,7 @@ class ModelRun(Base):
 
 
 class Epoch(Base):
-    # The losses and validation score after each epoch (the training curve)
+    """The losses and validation score after each epoch (the training curve)"""
     __tablename__ = "epoch"
     __table_args__ = {"schema": SCHEMA}
 
@@ -74,8 +75,9 @@ class Epoch(Base):
 
 
 class Metric(Base):
-    # A score of a run, e.g. macro_f1 on the test set.
-    # class_id is empty for overall scores and set for scores of one class.
+    """A score of a run, e.g. macro_f1 on the test set.
+    class_id is empty for overall scores and set for scores of one class.
+    """
     __tablename__ = "metric"
     __table_args__ = {"schema": SCHEMA}
 
@@ -89,7 +91,7 @@ class Metric(Base):
 
 
 class Prediction(Base):
-    # What a run predicted for each segment
+    """What a run predicted for each segment"""
     __tablename__ = "prediction"
     __table_args__ = {"schema": SCHEMA}
 

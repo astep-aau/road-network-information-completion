@@ -2,8 +2,8 @@ import statistics
 
 import pytest
 import torch
-from src.ml.evaluation import (ROAD_GROUPS, evaluate, format_confusion_matrix, format_summary, grouped_evaluation,
-                               grouped_macro_f1, labels_in_data, majority_class_predictions, summarize_runs)
+from src.ml.evaluation import (ROAD_GROUPS, evaluate, format_confusion_matrix, format_mean_std, format_summary,
+                               grouped_evaluation, labels_in_data, majority_class_predictions, summarize_runs)
 
 
 def test_labels_in_data_skips_unlabelled_and_missing_types():
@@ -60,13 +60,13 @@ def test_grouped_macro_f1_ignores_mix_ups_within_a_category():
     # Every mistake stays inside its category (motorway/trunk, primary/secondary), so grouped macro-F1 is perfect
     y_true = [0, 1, 2, 3, 4]
     y_pred = [1, 0, 3, 2, 4]
-    assert grouped_macro_f1(y_true, y_pred, names) == 1.0
+    assert grouped_evaluation(y_true, y_pred, names)["macro_f1"] == 1.0
 
     # Only highways, main roads and minor roads count: a "road" segment (in no category) is left out
-    assert grouped_macro_f1(y_true + [5], y_pred + [0], names) == 1.0
+    assert grouped_evaluation(y_true + [5], y_pred + [0], names)["macro_f1"] == 1.0
 
     # A residential road predicted as a motorway is a mistake across categories, so the score drops
-    assert grouped_macro_f1(y_true, [1, 0, 3, 2, 0], names) < 1.0
+    assert grouped_evaluation(y_true, [1, 0, 3, 2, 0], names)["macro_f1"] < 1.0
 
 
 def test_grouped_evaluation_per_category_and_confusion_matrix():
@@ -81,7 +81,6 @@ def test_grouped_evaluation_per_category_and_confusion_matrix():
     assert grouped["per_category"]["main_roads"]["recall"] == 0.5
     assert grouped["per_category"]["minor_roads"]["precision"] == 0.5
     assert grouped["confusion_matrix"].tolist() == [[2, 0, 0], [0, 1, 1], [0, 0, 1]]
-    assert grouped["macro_f1"] == grouped_macro_f1(y_true, y_pred, names)
 
 
 def test_evaluate_includes_grouped_scores_with_class_names():
@@ -156,3 +155,10 @@ def test_majority_class_baseline_scores():
     assert result["accuracy"] == 0.75
     assert result["per_class"][0]["f1"] == 0.0
     assert result["macro_f1"] == pytest.approx((6 / 7) / 2)
+
+
+# Checks the score format the run scripts and sweeps print: mean only when there is no standard deviation (one seed),
+# otherwise mean ± std
+def test_format_mean_std_with_and_without_standard_deviation():
+    assert format_mean_std({"mean": 0.5, "std": None}) == "0.5000"
+    assert format_mean_std({"mean": 0.5, "std": 0.0125}) == "0.5000 ± 0.0125"

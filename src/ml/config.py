@@ -1,5 +1,3 @@
-# src/ml/config.py
-
 # Settings shared by all models. Every model must use the same values, so their results can be compared fairly.
 # Settings that belong to one model (and are tuned on the validation set) are in that model's own config file,
 # e.g. src/ml/models/graphsage/graphsage_config.py.
@@ -9,18 +7,17 @@
 TRAIN_SHARE = 0.6
 VAL_SHARE = 0.2
 
-# Graph Splitting Strategy: "random" or "spatial"
+# How the segments are split into train, validation and test: "random" or "spatial" (see src/ml/data/split_graph.py)
 STRATEGY = "random"
 
 # The same seed always gives the same split
 SPLIT_SEED = 42
 
-# Every model is trained once per seed, and results are printed as mean and standard deviation over these runs.
-# The same seed always gives the same starting weights. Kept separate from SPLIT_SEED, so every seed uses the same split.
-# The seeds are 0, 1, 2, ... up to AMOUNT_OF_SEEDS - 1. Change AMOUNT_OF_SEEDS to use more or fewer seeds.
-# They are fixed numbers, not random ones, so every run gives the same results.
+# Every model is trained once per seed, and the results are printed as mean and standard deviation over the runs,
+# so one lucky or unlucky start does not decide the score. A seed fixes the starting weights, so a run can be repeated.
+# Kept separate from SPLIT_SEED, so every seed trains on the same split.
 AMOUNT_OF_SEEDS = 3
-# range(5) gives 0, 1, 2, 3, 4, and list() turns that into [0, 1, 2, 3, 4]
+# The seeds 0, 1, ..., AMOUNT_OF_SEEDS - 1. With 3 seeds, list(range(3)) gives [0, 1, 2].
 MODEL_SEEDS = list(range(AMOUNT_OF_SEEDS))
 
 # Number of training epochs. Each epoch runs the model on the whole graph once and changes the weights once.

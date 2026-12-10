@@ -1,6 +1,5 @@
-# src/ml/data/road_graph_builder.py
-
 import math
+
 import torch
 import torch.nn.functional as F
 
@@ -15,6 +14,7 @@ ROAD_CLASSES = list(road_type_labels.ROAD_CLASSES)
 # Values of the oneway tag that mean the road is one-way
 ONEWAY_VALUES = ["yes", "true", "1", "-1"]
 
+# Used by haversine to turn an angle on the Earth into meters
 EARTH_RADIUS_M = 6371000.0
 
 # Smallest length a segment can have (one millimeter). Without it, a segment of length 0 would give
@@ -74,7 +74,9 @@ def compute_raw_features(segment):
     """
     Returns the raw (unscaled) features of a segment: [log(length), curvature, one_way].
     """
-    # Length along the road: add up the distances between consecutive points
+    # Length along the road: add up the distances between consecutive points.
+    # A plain loop instead of sum(), because sum() adds floats slightly differently since Python 3.12 and the
+    # features (and so the results) would change.
     length = 0.0
     for k in range(len(segment.points) - 1):
         length = length + haversine(segment.points[k], segment.points[k + 1])
@@ -91,7 +93,7 @@ def compute_raw_features(segment):
     # Rounding errors can push curvature slightly outside [0, 1], so curvature is clamped
     curvature = min(max(curvature, 0.0), 1.0)
 
-    # One-way: 1 if the road is one-way, otherwise 0
+    # One-way: 1 if the road is one-way, otherwise 0. str() also handles True/False from the database.
     one_way = 0
     if str(segment.oneway).lower() in ONEWAY_VALUES:
         one_way = 1
@@ -110,6 +112,7 @@ def mean_and_std(values):
     if n == 0:
         return 0.0, 1.0
 
+    # Plain loops instead of sum(), so the numbers stay exactly the same (see compute_raw_features)
     total = 0.0
     for v in values:
         total = total + v
@@ -155,10 +158,10 @@ def standardize(x, mean, std):
     return (x - mean) / std
 
 
-# z-score scaling is used to standardize input features.
 def compute_features(segment, degree, length_mean, length_std, curv_mean, curv_std, degree_mean, degree_std):
     """
     Returns [z_log_length, z_curvature, one_way, z_degree]. one_way stays 0 or 1.
+    z means the value is standardized (z-score), so every feature has about the same scale for the model.
     """
     log_length, curvature, one_way = compute_raw_features(segment)
     return [
@@ -289,6 +292,11 @@ def add_to_junction(segments_at_junction, junction, segment_index):
 
 
 class RoadGraphBuilder:
+    """Turns the list of road segments into the graph the models train on (see __init__ for what it stores).
+
+    Used in this order: RoadGraphBuilder(segments), make the split, standardize_features(...), and for the MLP
+    add_neighbour_label_features(...). get_static_components() gives everything as a dictionary."""
+
     def __init__(self, segments, classes=ROAD_CLASSES):
         """
         Builds the line graph of the road network: every road segment becomes a vertex, and two segments
@@ -330,7 +338,7 @@ class RoadGraphBuilder:
             self.seg_key.append((segment.edge_ids[0], segment.u, segment.v))
             self.geometry.append(segment.points)
             for edge_id in segment.edge_ids:
-                # Check if the edge ID already exists in the list.
+                # An edge ID in two segments would make the traffic and the saved predictions go to the wrong one
                 assert edge_id not in self.edge_to_segment, f"Edge ID {edge_id} is used by more than one segment"
                 self.edge_to_segment[edge_id] = i
 
@@ -375,7 +383,7 @@ class RoadGraphBuilder:
 
         self.degree = degree
 
-        # Convert to tensors for PyTorch
+        # Convert to tensors for PyTorch. The reshape keeps the 10 columns also when there are no segments.
         self.x = torch.tensor(x, dtype=torch.float).reshape(num_segments, 10)
         self.y = torch.tensor(y, dtype=torch.long)
         self.mask = torch.tensor(mask, dtype=torch.bool)

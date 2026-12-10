@@ -1,9 +1,11 @@
-# src/ml/label_availability_study.py
+"""Investigate how known road-type label availability affects GraphSAGE classification performance.
 
-"""Investigate how known road-type label availability affects GraphSAGE classification performance."""
+Run it from the repo root: python -m src.ml.scripts.label_availability_study
+"""
 
-"""Imports"""
+import contextlib
 import csv
+import io
 import torch
 from pathlib import Path
 from src.ml import config
@@ -18,8 +20,12 @@ from src.ml.models.graphsage.train_graphsage import saved_settings, train_graphs
 # The validation and test sets remain fixed across all experiments.
 LABEL_AVAILABILITY_LEVELS = [0.6, 0.4, 0.2, 0.1, 0.05]
 
-"""Construct a stratified subset of the original training mask."""
 def create_training_subset(y, original_train_mask, label_share, seed):
+    """Construct a stratified subset of the original training mask.
+
+    label_share is a share of ALL labelled segments (like config.TRAIN_SHARE), so it must be above 0 and at most
+    config.TRAIN_SHARE. Every road type keeps about the same share of its training segments, and at least one.
+    """
     if not 0 < label_share <= config.TRAIN_SHARE:
         raise ValueError(f"Label share must be greater than 0 and at most {config.TRAIN_SHARE}.")
     
@@ -33,7 +39,8 @@ def create_training_subset(y, original_train_mask, label_share, seed):
     subset_mask = torch.zeros_like(original_train_mask)
 
     # Use the same random seed for every label availability level.
-    # This ensures that smaller training subsets are contained within larger ones.
+    # This ensures that smaller training subsets are contained within larger ones: every level shuffles each road
+    # type in the same order and keeps the first part of it, so a smaller level keeps a shorter first part.
     generator = torch.Generator().manual_seed(seed)
 
     # Identify the unique road-type labels represented in the original training set and sort them in ascending order.
@@ -56,15 +63,21 @@ def create_training_subset(y, original_train_mask, label_share, seed):
     # Return the stratified training subset with the requested proportion of known road-type labels.
     return subset_mask
 
-"""Divide validation segments according to whether they have known neighbouring road types."""
 def create_evaluation_masks(graph, train_mask, val_mask):
-    # Calculate the eight neighbouring road-type features for every segment using only the labels available in the training mask.
+    """Divide validation segments according to whether they have known neighbouring road types.
+
+    NOTE: only the direct neighbours are checked. GraphSAGE has two layers, so it also sees its neighbours'
+    neighbours, and through their neighbour label columns a segment can still get label information from two steps
+    away. So "without_known_neighbours" means "no known DIRECT neighbours", not "no label information at all".
+    Keep that in mind when describing the results.
+    """
+    # Calculate the neighbouring road-type features (one per road type, eight now) for every segment using only the labels available in the training mask.
     # This uses the same neighbouring label information that GraphSAGE receives during validation.
     shares = neighbour_label_shares(
         graph["edge_index"], graph["y"], train_mask, len(ROAD_CLASSES)
     )
 
-    # Sum the eight neighbouring road-type features for each segment using sum(dim = 1).
+    # Sum the neighbouring road-type features for each segment using sum(dim = 1).
     # A positive sum indicates that at least one immediate neighbour has a known road-type label.
     has_known_neighbours = shares.sum(dim = 1) > 0
 
@@ -77,8 +90,8 @@ def create_evaluation_masks(graph, train_mask, val_mask):
         "with_known_neighbours": val_mask & has_known_neighbours,
     }
 
-"""Train and evaluate GraphSAGE using different proportions of known road-type labels."""
 def run_label_availability_study():
+    """Train and evaluate GraphSAGE using different proportions of known road-type labels."""
     # Define the path where the experimental results will be saved as a CSV file.
     results_file = Path("artifacts/graphsage_label_availability_study.csv")
 
@@ -187,16 +200,21 @@ def run_label_availability_study():
             # Train GraphSAGE using the reduced training mask and the complete feature set.
             # The training function uses the reduced mask for both the training loss and the construction of neighbouring road-type features.
             # It returns the predictions for the graph and the epoch with the best validation macro-F1 score.
-            predictions, best_epoch = train_graphsage(
-                graph, train_mask, val_mask, class_weights, labels, seed,
-                include_neighbour_labels = True,
-            )
+            # The two lines per epoch that train_graphsage prints are hidden (like in sweep_graphsage.py), otherwise
+            # the study prints about 15,000 lines.
+            with contextlib.redirect_stdout(io.StringIO()):
+                predictions, best_epoch = train_graphsage(
+                    graph, train_mask, val_mask, class_weights, labels, seed,
+                    include_neighbour_labels = True,
+                )
 
             # Record the best epoch of the current training run.
             best_epochs.append(best_epoch)
 
             # Reuse the predictions from the current training run to evaluate all three validation subsets.
             # This avoids training separate models for segments with and without known neighbouring road types.
+            # NOTE: the validation set also chooses the best epoch, so these scores are slightly optimistic. That is
+            # the same for every level, so the levels can still be compared, but mention it when reporting them.
             for name, mask in evaluation_masks.items():
                 # Skip evaluation if the subset contains no segments, since classification metrics would be undefined.
                 if not mask.any():
@@ -227,7 +245,7 @@ def run_label_availability_study():
             summary = summarize_runs(results) if results else None
 
             # Count how many segments of each road type are represented in the current evaluation subset.
-            # torch.bincount() counts occurrences of each road-type index, while minlength ensures that all eight road types are included.
+            # torch.bincount() counts occurrences of each road-type index, while minlength ensures that all road types in ROAD_CLASSES are included.
             # Road types that are not represented in the subset receive a count of zero.
             class_counts = torch.bincount(graph["y"][mask], minlength = len(ROAD_CLASSES))
 

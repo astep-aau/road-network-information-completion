@@ -33,11 +33,13 @@ src/ml/
 │           ├── final_testrun_graphsage.py # Final run: scores GraphSAGE on the test set, only once at the very end
 │           └── sweep_graphsage.py         # Hyperparameter sweep for GraphSAGE
 ├── scripts/
-│   └── ablation_study.py       # Feature ablation study for the MLP and GraphSAGE
+│   ├── ablation_study.py       # Feature ablation study for the MLP and GraphSAGE
+│   └── label_availability_study.py  # GraphSAGE with fewer and fewer known labels
 ├── class_weights.py            # Shared class weights for the loss, so rare road types count more
 ├── config.py                   # Settings shared by all models (split, seeds, epochs)
 ├── device.py                   # Picks the GPU or the CPU to train on
 ├── evaluation.py               # Shared evaluation: macro-F1, accuracy, per-class and grouped scores
+├── run_seeds.py                # Trains, scores and saves a model once per seed (used by every dev and final run script)
 └── save_run.py                 # Saves the runs (settings, training curve, scores, predictions) in the database
 ```
 
@@ -144,6 +146,16 @@ python -m src.ml.scripts.ablation_study   # saves artifacts/mlp_ablation_study.c
 ```
 
 Set `MODEL` in the script to `"mlp"` or `"graphsage"` to run only one of them.
+
+## Label availability study
+
+Trains GraphSAGE with fewer and fewer known labels (60 %, 40 %, 20 %, 10 % and 5 % of the labelled segments,
+`LABEL_AVAILABILITY_LEVELS` in the script), with the same validation and test sets each time. The validation set is
+also split into segments with and without a known direct neighbour, to see how much the neighbour labels help.
+
+```bash
+python -m src.ml.scripts.label_availability_study   # saves artifacts/graphsage_label_availability_study.csv
+```
 
 ## Training on the GPU
 

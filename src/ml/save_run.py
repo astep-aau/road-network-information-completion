@@ -1,5 +1,3 @@
-# src/ml/save_run.py
-
 # Saves the training runs of the models in the database (the attribute_prediction schema), so the results can be
 # shown by the API and compared later. Used by the GraphSAGE and MLP run scripts (dev_run_* and final_testrun_*). The
 # sweeps do not save their runs, because they train many models only to choose the settings.
@@ -17,13 +15,11 @@
 
 import asyncio
 
-from sqlalchemy import select
-
-from src.db.road_type_labels import LABEL_RULE_VERSION
 from src.db.engine import engine, session_scope
-from src.db.models import AttributeClass, MetricLevel, Partition
+from src.db.models import MetricLevel, Partition
 from src.db.repositories import (AttributeRepository, EpochRepository, FeatureSetRepository, MetricRepository,
                                  ModelRunRepository, PredictionRepository, SplitRepository)
+from src.db.road_type_labels import LABEL_RULE_VERSION
 from src.ml import config
 from src.ml.data.road_graph_builder import ROAD_CLASSES
 
@@ -40,14 +36,15 @@ PARTITIONS = {"train": "train", "validation": "val", "test": "test"}
 
 
 def split_method():
-    # How the split was made, e.g. "random (seed 42, train 0.6, val 0.2)"
+    """How the split was made, saved as split.method, e.g. "random (seed 42, train 0.6, val 0.2)"."""
     return f"{config.STRATEGY} (seed {config.SPLIT_SEED}, train {config.TRAIN_SHARE}, val {config.VAL_SHARE})"
 
 
 def split_assignments(graph, masks):
-    # Returns {segment_id: "train" / "val" / "test"} for every labelled database segment.
-    # A two-way road is one segment in the graph, but two segment ids in the database. graph["edge_to_segment"] gives
-    # the graph segment of every database id, so both ids get the partition of their graph segment.
+    """Returns {segment_id: "train" / "val" / "test"} for every labelled database segment.
+    A two-way road is one segment in the graph, but two segment ids in the database. graph["edge_to_segment"] gives
+    the graph segment of every database id, so both ids get the partition of their graph segment.
+    """
     partition_of_segment = {}
     for mask_name, partition in PARTITIONS.items():
         for index in masks[mask_name].nonzero().view(-1).tolist():
@@ -61,9 +58,10 @@ def split_assignments(graph, masks):
 
 
 def prediction_rows(graph, predictions, class_ids):
-    # Returns two lists in the same order: the database segment ids and the class_id predicted for each of them.
-    # predictions has one road type index per graph segment, also for unlabelled segments. class_ids is
-    # {road type name: class_id in the database}.
+    """Returns two lists in the same order: the database segment ids and the class_id predicted for each of them.
+    predictions has one road type index per graph segment, also for unlabelled segments. class_ids is
+    {road type name: class_id in the database}.
+    """
     segment_ids = []
     predicted_class_ids = []
     for edge_id, index in graph["edge_to_segment"].items():
@@ -73,9 +71,10 @@ def prediction_rows(graph, predictions, class_ids):
 
 
 def run_in_database(work):
-    # Runs work(session) in one database session and returns its result. Everything is saved together at the end,
-    # or nothing if there is an error. The engine is closed afterwards, because asyncio.run makes a new event loop
-    # every time, and the connections can not be reused in the next one.
+    """Runs work(session) in one database session and returns its result. Everything is saved together at the end,
+    or nothing if there is an error. The engine is closed afterwards, because asyncio.run makes a new event loop
+    every time, and the connections can not be reused in the next one.
+    """
     async def main():
         try:
             async with session_scope() as session:
@@ -90,18 +89,20 @@ def run_in_database(work):
 # down, so the tests can give them a session that is rolled back afterwards.
 
 async def get_road_type(session):
-    # Returns the attribute_id of road_type and {road type name: class_id}
+    """Returns the attribute_id of road_type and {road type name: class_id}. Raises ValueError if the database
+    has no road_type attribute (the migrations have not run)."""
     road_type = await AttributeRepository(session).get_by_name("road_type")
     if road_type is None:
         raise ValueError("The attribute road_type is not in the database")
-    result = await session.execute(select(AttributeClass).where(AttributeClass.attribute_id == road_type.attribute_id))
-    class_ids = {row.name: row.class_id for row in result.scalars()}
+    classes = await AttributeRepository(session).get_classes(road_type.attribute_id)
+    class_ids = {road_class.name: road_class.class_id for road_class in classes}
     return road_type.attribute_id, class_ids
 
 
 async def find_or_create_split(session, attribute_id, method, assignments):
-    # Returns the id of a saved split with exactly these assignments, or saves a new one. Every model uses the same
-    # split, so normally it is only saved the first time.
+    """Returns the id of a saved split with exactly these assignments, or saves a new one. Every model uses the same
+    split, so normally it is only saved the first time.
+    """
     splits = SplitRepository(session)
     for split in await splits.get_all(method=method, attribute_id=attribute_id):
         saved = {}
@@ -118,7 +119,7 @@ async def find_or_create_split(session, attribute_id, method, assignments):
 
 
 async def create_run(session, attribute_id, split_id, architecture, seed, hyperparameters):
-    # Saves a new run with status "running" and returns its run_id
+    """Saves a new run with status "running" (with the feature set of FEATURE_NAMES) and returns its run_id."""
     feature_set = await FeatureSetRepository(session).get_or_create(FEATURE_SET_NAME, FEATURE_SET_VERSION,
                                                                     FEATURE_NAMES)
     run = await ModelRunRepository(session).start_run(attribute_id, LABEL_RULE_VERSION, split_id,
@@ -127,7 +128,9 @@ async def create_run(session, attribute_id, split_id, architecture, seed, hyperp
 
 
 async def save_results(session, run_id, class_ids, segment_ids, predicted_class_ids, results, history, best_epoch):
-    # Saves the training curve, the scores and the predictions of a run, and marks it as finished
+    """Saves the training curve, the scores and the predictions of a run, and marks it as finished.
+    best_epoch is added to the run's saved settings. For every set in results it saves macro-F1 and accuracy,
+    precision/recall/F1 per road type, and grouped macro-F1 (level COARSE) if it is there."""
     runs = ModelRunRepository(session)
 
     # The best epoch is only known after training, so it is added to the saved settings now. A new dict is made,

@@ -1,5 +1,3 @@
-# src/ml/device.py
-
 # Picks where the models are trained: on the GPU (CUDA) when one is available, otherwise on the CPU.
 # The training functions call get_device() and move the model and the data there, so the same code runs on a laptop
 # without a GPU and on a machine with one.
@@ -42,5 +40,5 @@ def describe_device(device):
 
 
 def graph_to_device(graph, device):
-    """Returns a copy of the graph dictionary with every tensor moved to the device. Other values are kept as they are."""
+    """Returns a copy of the graph dictionary with every tensor moved to the device. Other values are kept as is."""
     return {key: value.to(device) if torch.is_tensor(value) else value for key, value in graph.items()}

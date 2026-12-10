@@ -1,5 +1,3 @@
-# src/ml/models/mlp/mlp_config.py
-
 # MLP settings selected through the Sprint 4 grid search using all 18 input features.
 # Settings that must be the same for every model are in src/ml/config.py.
 

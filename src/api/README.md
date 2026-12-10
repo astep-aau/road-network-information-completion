@@ -25,14 +25,11 @@ The API uses the same repositories to read the data.
 
 ## Features
 
-- **Async FastAPI** - High-performance async API with SQLAlchemy 2.0
-- **PostgreSQL** - Production database with connection pooling
-- **Testing** - Unit tests with a fake database session, and endpoint tests against a real Postgres database (rolled back after each test)
-- **CORS** - Any front end can call the API from the browser (GET only)
-- **Health Checks** - Kubernetes liveness/readiness probes with DB validation
-- **Logging** - Debug logs locally, info logs on the cluster (set with `ENV`)
-- **CI/CD** - Automated testing, building, and deployment via GitHub Actions
-- **Kubernetes Deployment** - Production-ready manifests with resource limits
+- **Async FastAPI** with SQLAlchemy 2.0, so a slow database query does not block other requests
+- **CORS** - any front end can call the API from the browser (GET only)
+- **Health checks** - Kubernetes liveness and readiness probes, the readiness one checks the database
+- **Logging** - debug logs locally, info logs on the cluster (set with `ENV`)
+- **CI/CD** - GitHub Actions tests every PR and deploys every merge to `main`
 
 ## Architecture
 
@@ -88,7 +85,6 @@ const runs = await fetch("http://localhost:8000/runs/").then(r => r.json());
 
 ### Health Checks
 
-- `GET /health/` - Basic health check
 - `GET /health/live` - Kubernetes liveness probe
 - `GET /health/ready` - Kubernetes readiness probe (validates DB connection)
 
@@ -125,7 +121,7 @@ The project uses GitHub Actions for automated deployment:
 `.github/workflows/pr-build-and-test.yml`
 - Runs tests on every PR to `main`
 - Builds Docker image
-- Blocks merge if tests fail
+- A PR can only be merged when the tests and the Docker build pass (a ruleset on `main`)
 
 #### Deployment Workflow
 `.github/workflows/deploy.yml`

@@ -8,6 +8,8 @@ from src.db.models import MetricLevel, Partition, RunStatus
 
 
 class EpochResponse(BaseModel):
+    """One epoch of a run's training curve (a row of the epoch table)."""
+
     # from_attributes lets us make it straight from a database row
     model_config = ConfigDict(from_attributes=True)
 
@@ -18,6 +20,8 @@ class EpochResponse(BaseModel):
 
 
 class MetricResponse(BaseModel):
+    """One score of a run (a row of the metric table). class_id is None for overall scores like macro_f1."""
+
     model_config = ConfigDict(from_attributes=True)
 
     partition: Partition
@@ -28,6 +32,8 @@ class MetricResponse(BaseModel):
 
 
 class RunResponse(BaseModel):
+    """A training run (a row of the model_run table), used in the list of runs."""
+
     model_config = ConfigDict(from_attributes=True)
 
     run_id: int
@@ -44,6 +50,6 @@ class RunResponse(BaseModel):
 
 
 class RunDetailResponse(RunResponse):
-    # a run together with its training curve and its scores
+    """A run together with its training curve and its scores, the answer of GET /runs/{run_id}."""
     epochs: list[EpochResponse]
     metrics: list[MetricResponse]

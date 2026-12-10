@@ -136,10 +136,9 @@ def test_get_road_type_without_road_type(monkeypatch):
 def test_get_road_type_returns_the_class_ids(monkeypatch):
     monkeypatch.setattr(AttributeRepository, "get_by_name", AsyncMock(return_value=SimpleNamespace(attribute_id=3)))
     rows = [SimpleNamespace(name="primary", class_id=10), SimpleNamespace(name="residential", class_id=11)]
-    session = AsyncMock()
-    session.execute.return_value = Mock(scalars=Mock(return_value=rows))
+    monkeypatch.setattr(AttributeRepository, "get_classes", AsyncMock(return_value=rows))
 
-    attribute_id, class_ids = asyncio.run(save_run.get_road_type(session))
+    attribute_id, class_ids = asyncio.run(save_run.get_road_type(AsyncMock()))
 
     assert attribute_id == 3
     assert class_ids == {"primary": 10, "residential": 11}

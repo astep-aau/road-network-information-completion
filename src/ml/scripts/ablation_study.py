@@ -1,10 +1,12 @@
-# src/ml/scripts/ablation_study.py
+"""Investigate the contribution of different feature categories using validation results.
 
-"""Investigate the contribution of different feature categories using validation results."""
+Every feature set is trained with the same fixed settings, so a change in the score comes from the features alone.
+Run it from the repo root: python -m src.ml.scripts.ablation_study
+"""
 
-"""Imports"""
 import csv
 from pathlib import Path
+
 from src.ml import config
 from src.ml.data.road_graph_builder import ROAD_CLASSES
 from src.ml.evaluation import evaluate, summarize_runs
@@ -44,8 +46,9 @@ FEATURE_SETS = {
     "complete": list(range(18)),
 }
 
-"""Evaluate the selected model with different feature sets while keeping its hyperparameters fixed."""
+
 def run_ablation(model):
+    """Evaluate the selected model with different feature sets while keeping its hyperparameters fixed."""
     # Select the hyperparameters, configuration module and data preparation function.
     if model == "mlp":
         hyperparameters = MLP_HYPERPARAMETERS
@@ -207,6 +210,7 @@ def run_ablation(model):
         writer.writerows(experiment_rows)
 
     print(f"\nSaved results to {results_file}")
+
 
 # Run the ablation study when executed as a script, but not when imported.
 if __name__ == "__main__":

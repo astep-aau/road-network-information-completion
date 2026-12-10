@@ -1,56 +1,38 @@
-from fastapi import APIRouter, status, Depends, HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import text
-from src.db.engine import get_session
+"""The health endpoints. Kubernetes calls /live and /ready (see the probes in k8s/deployment.yaml)."""
+
 import logging
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.db.engine import get_session
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/health", tags=["health"])
 
-@router.get("/", status_code=status.HTTP_200_OK)
-async def health_check():
-    """
-    Basic health check endpoint
+SERVICE_NAME = "Road-Network-Information-Completion API"
 
-    Returns:
-        Status message indicating the service is running
-    """
-    return {"status": "healthy", "service": "Road-Network-Information-Completion API"}
 
 @router.get("/live", status_code=status.HTTP_200_OK)
 async def liveness_probe():
-    """
-    Kubernetes liveness probe - checks if app should be restarted
-
-    Returns:
-        Simple status indicating application is alive
-    """
+    """Kubernetes restarts the API if this stops answering.
+    It does not touch the database on purpose: if the database is down, restarting the API would not help."""
     return {"status": "alive"}
+
 
 @router.get("/ready", status_code=status.HTTP_200_OK)
 async def readiness_probe(db: AsyncSession = Depends(get_session)):
-    """
-    Kubernetes readiness probe - checks if app can accept traffic
-    Verifies database connectivity before marking pod as ready
-
-    Args:
-        db: Database session
-
-    Returns:
-        Status message including database connectivity status
-
-    Raises:
-        HTTPException: 503 if database connection fails (pod marked not ready)
-    """
+    """Kubernetes only sends traffic to the API while this answers 200.
+    It runs a tiny query, so it answers 503 when the database can not be reached."""
     try:
-        # Simple query to check database connectivity
         logger.debug("Readiness probe: checking database connectivity")
         await db.execute(text("SELECT 1"))
         logger.debug("Readiness probe: database connection successful")
         return {
             "status": "ready",
-            "service": "Road-Network-Information-Completion API",
+            "service": SERVICE_NAME,
             "database": "connected"
         }
     except Exception as e:
@@ -59,7 +41,7 @@ async def readiness_probe(db: AsyncSession = Depends(get_session)):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={
                 "status": "not ready",
-                "service": "Road-Network-Information-Completion API",
+                "service": SERVICE_NAME,
                 "database": "disconnected",
                 "error": str(e)
             }

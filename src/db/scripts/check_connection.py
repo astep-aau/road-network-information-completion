@@ -17,10 +17,13 @@ from src.db.engine import check_database, engine
 
 
 async def main():
+    """Connects, checks the migrations and prints the counts. Prints FAILED and the reason instead of crashing."""
     # Do not print the password from the URL
     url_without_password = settings.database_url.split("@")[-1]
     print(f"Connecting to {url_without_password} ...")
 
+    # Every step is in one try, so the first thing that fails is printed as a short FAILED line instead of a long
+    # traceback. That line is usually enough to see if it is the address, the password or the migrations.
     try:
         async with engine.connect() as connection:
             version = await connection.scalar(text("SELECT version()"))

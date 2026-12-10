@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.road_type_labels import LABEL_RULE_VERSION
 from src.db.engine import get_session
 from src.db.repositories import AttributeRepository, SegmentRepository
+from src.db.road_type_labels import LABEL_RULE_VERSION
 
 router = APIRouter(prefix="/map", tags=["map"])
 
@@ -12,6 +12,7 @@ MAX_SEGMENTS = 20000
 
 
 async def get_road_type(session):
+    """Every route needs the road_type attribute, because labels and classes are saved per attribute"""
     road_type = await AttributeRepository(session).get_by_name("road_type")
     if road_type is None:
         raise HTTPException(status_code=404, detail="The attribute road_type does not exist")
@@ -53,4 +54,5 @@ async def get_segments(
         road_type.attribute_id, LABEL_RULE_VERSION, run_id=run_id,
         bbox=(min_lon, min_lat, max_lon, max_lat), limit=MAX_SEGMENTS,
     )
+    # truncated tells the front end that there were more segments than we sent, so it can ask the user to zoom in
     return {"type": "FeatureCollection", "features": features, "truncated": len(features) == MAX_SEGMENTS}

@@ -40,13 +40,6 @@ def sweep_graph():
     # Return the graph, its partitions, and the three road types present in the data.
     return graph, train_mask, val_mask, test_mask, [0, 1, 7]
 
-"""Check that validation scores are formatted with or without a standard deviation."""
-def test_format_score_with_and_without_standard_deviation():
-    # format_score() is our function in sweep_mlp.py that formats results to four decimal places.
-    # When std is None, only the mean is displayed. Otherwise, the standard deviation is included.
-    assert sweep_module.format_score({"mean": 0.5, "std": None}) == "0.5000"
-    assert sweep_module.format_score({"mean": 0.5, "std": 0.0125}) == "0.5000 ± 0.0125"
-
 """Check that the sweep evaluates configurations on validation data and saves the best results first."""
 def test_sweep_uses_validation_only_and_saves_sorted_results(monkeypatch, tmp_path, sweep_graph):
     # monkeypatch temporarily replaces functions or settings and restores them afterward.

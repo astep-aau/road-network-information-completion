@@ -1,5 +1,3 @@
-# src/ml/data/split_graph.py
-
 # Splits the labeled road segments into a training, a validation and a test set. Shared by all models, so they are
 # trained and scored on exactly the same segments and their results can be compared fairly.
 #
@@ -14,7 +12,7 @@
 
 import torch
 
-from src.ml.config import TRAIN_SHARE, VAL_SHARE, STRATEGY, SPLIT_SEED
+from src.ml.config import SPLIT_SEED, STRATEGY, TRAIN_SHARE, VAL_SHARE
 
 # The names of the splits, used as keys of the masks dictionary
 SPLIT_NAMES = ("train", "validation", "test")
@@ -87,13 +85,15 @@ def _segment_centroids(geometry):
     Returns the position of each segment as a tensor with one (longitude, latitude) row per segment.
     The position is the mean of the segment's points.
     """
+    # A plain loop on purpose: sum() adds floats more precisely since Python 3.12, which would move some segments
+    # to another grid cell and change the split.
     centroids = []
     for points in geometry:
         lon_sum = 0
         lat_sum = 0
         for point in points:
-            lon_sum = lon_sum + point[0]
-            lat_sum = lat_sum + point[1]
+            lon_sum += point[0]
+            lat_sum += point[1]
         centroids.append((lon_sum / len(points), lat_sum / len(points)))
 
     return torch.tensor(centroids, dtype=torch.float64)
@@ -148,7 +148,7 @@ def _spatial_split(geometry, has_label, train_share, val_share, test_share, seed
         )
 
         masks[best][members] = True
-        assigned[best] = assigned[best] + len(members)
+        assigned[best] += len(members)
 
     return masks
 
@@ -186,7 +186,8 @@ def make_split_masks(graph, seed=SPLIT_SEED, strategy=STRATEGY, stratify=True, c
     val_share:       Default to TRAIN_SHARE and VAL_SHARE from the config. The test share is the rest.
     """
     if train_share < 0 or val_share < 0 or train_share + val_share > 1 + SHARE_TOLERANCE:
-        raise ValueError(f"Invalid shares: train={train_share}, val={val_share}. Both must be >= 0 and sum to at most 1.")
+        raise ValueError(f"Invalid shares: train={train_share}, val={val_share}. "
+                         "Both must be >= 0 and sum to at most 1.")
     test_share = max(0.0, 1.0 - train_share - val_share)
 
     # Accept both a RoadGraphBuilder and the dictionary it returns

@@ -8,10 +8,11 @@ from src.db.models.base import SCHEMA, Base
 
 
 class Trip(Base):
-    # One taxi trip. Made from a row in public.trajectories by src/db/scripts/create_trips.py
+    """One taxi trip. Made from a row in public.trajectories by src/db/scripts/create_trips.py"""
     __tablename__ = "trip"
     __table_args__ = {"schema": SCHEMA}
 
+    # autoincrement=False: the script picks the ids itself (1, 2, 3, ... sorted), so the same data gives the same ids
     trip_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     start_time: Mapped[datetime] = mapped_column(DateTime)  # in UTC
     end_time: Mapped[datetime] = mapped_column(DateTime)  # in UTC
@@ -22,7 +23,7 @@ class Trip(Base):
 
 
 class Traversal(Base):
-    # One segment a trip drove on. seq is the order in the trip (1, 2, 3, ...)
+    """One segment a trip drove on. seq is the order in the trip (1, 2, 3, ...)"""
     __tablename__ = "traversal"
     __table_args__ = {"schema": SCHEMA}
 
