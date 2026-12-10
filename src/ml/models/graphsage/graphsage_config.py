@@ -42,4 +42,4 @@ VALIDATE_EVERY = 1
 #
 # The same group-based training schedule is retained when neighbour label features are disabled during the ablation
 # study, ensuring that the number of weight updates per epoch remains unchanged across feature sets.
-GROUPS = 10
+GROUPS = 5
