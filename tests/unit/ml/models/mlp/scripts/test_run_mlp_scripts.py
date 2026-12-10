@@ -2,7 +2,7 @@
 
 """Test the MLP validation and final-test scripts without running real training."""
 
-"""Imports"""
+# Imports
 import runpy
 import pytest
 import torch
@@ -10,7 +10,7 @@ import src.ml.evaluation as evaluation_module
 import src.ml.models.mlp.train_mlp as train_module
 from src.ml import config
 
-"""Check that each MLP runner evaluates the correct data partition."""
+# Check that each MLP runner evaluates the correct data partition.
 # pytest.mark.parametrize() runs this test with two different sets of arguments.
 # The development script must evaluate validation data, while the final script must evaluate test data.
 @pytest.mark.parametrize(

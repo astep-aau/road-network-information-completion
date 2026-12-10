@@ -9,7 +9,7 @@ from src.api import main
 
 @pytest.fixture
 def fake_database(monkeypatch):
-    # Replaces the database check and the engine, and returns them so a test can see if they were called
+    """Replaces the database check and the engine, and returns them so a test can see if they were called"""
     check_database = AsyncMock()
     engine = Mock(dispose=AsyncMock())
     monkeypatch.setattr(main, "check_database", check_database)
@@ -18,6 +18,7 @@ def fake_database(monkeypatch):
 
 
 async def test_startup_checks_the_database(fake_database, monkeypatch):
+    """On Postgres with DB_CHECK_MIGRATIONS on, startup checks the database, and shutdown closes the connections."""
     # Arrange: a Postgres database with the migration check turned on, like on the server
     check_database, engine = fake_database
     monkeypatch.setattr(main.settings, "database_url", "postgresql+asyncpg://user:password@db/data")
@@ -32,7 +33,7 @@ async def test_startup_checks_the_database(fake_database, monkeypatch):
 
 
 async def test_startup_skips_the_check_for_sqlite(fake_database, monkeypatch):
-    # SQLite (used in CI) does not have our tables, so there is nothing to check
+    """SQLite (used in CI) does not have our tables, so there is nothing to check"""
     check_database, engine = fake_database
     monkeypatch.setattr(main.settings, "database_url", "sqlite+aiosqlite:///:memory:")
     monkeypatch.setattr(main.settings, "db_check_migrations", True)
@@ -45,6 +46,7 @@ async def test_startup_skips_the_check_for_sqlite(fake_database, monkeypatch):
 
 
 async def test_startup_skips_the_check_when_turned_off(fake_database, monkeypatch):
+    """With DB_CHECK_MIGRATIONS off, startup does not check the database, even on Postgres."""
     check_database, engine = fake_database
     monkeypatch.setattr(main.settings, "database_url", "postgresql+asyncpg://user:password@db/data")
     monkeypatch.setattr(main.settings, "db_check_migrations", False)

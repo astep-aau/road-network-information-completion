@@ -31,6 +31,7 @@ def straight_road():
 
 @pytest.fixture
 def model():
+    """A small GraphSAGE with dropout 0.5, so the dropout tests can see a difference."""
     # Fixed seed, so the starting weights are the same every time the tests run
     torch.manual_seed(0)
     return GraphSAGE(ROAD_FEATURES, WORKING_SPACE, ROAD_TYPES, dropout=0.5)

@@ -14,6 +14,7 @@ from src.db.engine import get_session
 
 @pytest_asyncio.fixture
 async def db_client(session):
+    """An HTTP client for the app whose routes use the rolled back test session."""
     # make the routes use the test session instead of a normal one
     async def override_get_session():
         yield session

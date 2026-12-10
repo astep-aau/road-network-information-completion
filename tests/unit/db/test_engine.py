@@ -18,6 +18,7 @@ def make_fake_session(monkeypatch):
 
 
 async def test_session_scope_commits(monkeypatch):
+    """When the with block finishes without an error, the changes are committed."""
     session = make_fake_session(monkeypatch)
     async with engine_module.session_scope():
         pass
@@ -26,6 +27,7 @@ async def test_session_scope_commits(monkeypatch):
 
 
 async def test_session_scope_rolls_back_on_error(monkeypatch):
+    """When the with block raises an error, the changes are rolled back and the error is passed on."""
     session = make_fake_session(monkeypatch)
     with pytest.raises(ValueError):
         async with engine_module.session_scope():

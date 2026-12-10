@@ -18,6 +18,7 @@ from src.db.engine import get_session
 
 @pytest_asyncio.fixture
 async def client():
+    """An HTTP client that sends requests straight to the app, without starting a server."""
     # raise_app_exceptions=False: a crash in a route becomes a 500 answer (like on the server)
     # instead of an error in the test, so the 500 handler can be tested
     transport = ASGITransport(app=app, raise_app_exceptions=False)
@@ -27,6 +28,7 @@ async def client():
 
 @pytest.fixture
 def fake_session():
+    """Makes every route get this AsyncMock as its database session. The override is removed again after the test."""
     session = AsyncMock()
 
     # make the routes use the fake session instead of a normal one

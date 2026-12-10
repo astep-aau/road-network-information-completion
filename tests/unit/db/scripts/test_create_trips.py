@@ -9,6 +9,7 @@ from src.db.scripts import create_trips
 
 
 async def test_taxis_are_done_in_batches(fake_database, monkeypatch, capsys):
+    """The taxis are handled TAXIS_PER_BATCH at a time, the trip ids go on across batches, and the totals add up."""
     # Arrange: 5 taxis, 2 per batch, and every batch makes 3 trips, 10 traversals and skips 1 road point
     fake_database(create_trips)
     monkeypatch.setattr(create_trips, "TAXIS_PER_BATCH", 2)
@@ -27,6 +28,8 @@ async def test_taxis_are_done_in_batches(fake_database, monkeypatch, capsys):
 
 
 async def test_old_trips_are_deleted_first(fake_database, monkeypatch):
+    """The first query empties the trip table (and with CASCADE the traversals), so running the script twice does not
+    make duplicates."""
     session, _ = fake_database(create_trips)
     monkeypatch.setattr(create_trips, "get_taxi_ids", AsyncMock(return_value=["a"]))
     monkeypatch.setattr(create_trips, "create_trips_for_taxis", AsyncMock(return_value=(1, 1, 0)))
@@ -38,6 +41,7 @@ async def test_old_trips_are_deleted_first(fake_database, monkeypatch):
 
 
 async def test_without_trajectories(fake_database, monkeypatch):
+    """Without any trajectories the script stops with an error instead of making 0 trips."""
     fake_database(create_trips)
     monkeypatch.setattr(create_trips, "get_taxi_ids", AsyncMock(return_value=[]))
 
@@ -46,6 +50,7 @@ async def test_without_trajectories(fake_database, monkeypatch):
 
 
 async def test_main_closes_the_connections(fake_database, monkeypatch):
+    """main() closes the database connections when it is done."""
     _, engine = fake_database(create_trips)
     monkeypatch.setattr(create_trips, "create_trips", AsyncMock())
 

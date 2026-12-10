@@ -21,7 +21,7 @@ from src.ml.data.split_graph import (
 #
 # The snapshot was made with torch 2.14.1. torch.randperm is only guaranteed to give the same numbers for the same torch version, so after a torch upgrade
 # these tests may fail even though the code did not change. If the change in the split is intended, make a new
-# snapshot with:  python -m tests.ml.data.test_split_graph
+# snapshot with:  python -m tests.unit.ml.data.test_split_graph
 
 SNAPSHOT_PATH = Path(__file__).parent / "snapshots" / "split_graph_snapshot.json"
 
@@ -76,16 +76,19 @@ def masks_to_indices(masks):
 
 
 def load_snapshot():
+    """Reads the saved splits from the snapshot file."""
     with open(SNAPSHOT_PATH, encoding="utf-8") as file:
         return json.load(file)
 
 
 @pytest.fixture
 def graph():
+    """The synthetic graph from build_graph(), made again for every test, so a test can change it."""
     return build_graph()
 
 
 def test_snapshot_covers_every_case():
+    """The snapshot has exactly the cases in CASES, so no case is left untested."""
     assert sorted(load_snapshot()) == sorted(CASES)
 
 
@@ -105,6 +108,7 @@ def test_make_split_masks_matches_snapshot(graph, case):
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_make_split_masks_same_result_twice(graph, case):
+    """The same settings give the same split every time."""
     first = masks_to_indices(make_split_masks(graph, **CASES[case]))
     second = masks_to_indices(make_split_masks(graph, **CASES[case]))
     assert first == second
@@ -112,6 +116,7 @@ def test_make_split_masks_same_result_twice(graph, case):
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_make_split_masks_covers_labeled_segments_once(graph, case):
+    """Every labelled segment is in exactly one split, and unlabelled segments are in none."""
     masks = make_split_masks(graph, **CASES[case])
     times_used = masks["train"].int() + masks["validation"].int() + masks["test"].int()
     assert torch.equal(times_used, graph["mask"].int())
@@ -156,6 +161,7 @@ def test_spatial_split_with_all_segments_in_one_place(graph):
 
 @pytest.mark.parametrize("strategy", ["random", "spatial"])
 def test_make_split_masks_with_no_labels(graph, strategy):
+    """Without any labelled segments every split is empty, for both strategies."""
     graph["mask"] = torch.zeros(NUM_SEGMENTS, dtype=torch.bool)
     masks = make_split_masks(graph, strategy=strategy)
     for mask in masks.values():
@@ -164,11 +170,13 @@ def test_make_split_masks_with_no_labels(graph, strategy):
 
 @pytest.mark.parametrize("train_share,val_share", [(-0.1, 0.2), (0.6, -0.1), (0.8, 0.3)])
 def test_make_split_masks_raises_error_for_invalid_shares(graph, train_share, val_share):
+    """Negative shares, or train and validation together over 1, are rejected."""
     with pytest.raises(ValueError, match="Invalid shares"):
         make_split_masks(graph, train_share=train_share, val_share=val_share)
 
 
 def test_make_split_masks_raises_error_for_unknown_strategy(graph):
+    """A strategy other than random or spatial is rejected."""
     with pytest.raises(ValueError, match="Unknown strategy"):
         make_split_masks(graph, strategy="alphabetical")
 
@@ -183,10 +191,12 @@ def test_make_split_masks_raises_error_for_unknown_strategy(graph):
     (5, 1.0, 0.0, (5, 0, 0)),
 ])
 def test_split_counts_by_hand(count, train_share, val_share, expected):
+    """_split_counts gives the number of segments for train, validation and test, matched by hand."""
     assert _split_counts(count, train_share, val_share) == expected
 
 
 def test_segment_centroids_by_hand():
+    """The centroid of a segment is the mean of its points, matched by hand."""
     # The centroid is the mean of the points: (0 + 2) / 2 = 1 and (0 + 4) / 2 = 2. A single point is its own centroid.
     geometry = [[[0.0, 0.0], [2.0, 4.0]], [[1.0, 1.0]], [[0.0, 0.0], [3.0, 0.0], [0.0, 6.0]]]
     centroids = _segment_centroids(geometry)
@@ -195,6 +205,7 @@ def test_segment_centroids_by_hand():
 
 
 def test_grid_cell_ids_by_hand():
+    """Every centroid gets the number of its grid cell, matched by hand."""
     # A 2 x 2 grid over the box from (0, 0) to (1, 1). The cell number is column * 2 + row.
     # (0, 0) is in column 0, row 0 -> 0. (1, 1) lies on the far edge, so it goes to the last cell -> 3.
     # (0.5, 0.25) is in column 1, row 0 -> 2. (0.25, 0.75) is in column 0, row 1 -> 1.
@@ -203,11 +214,13 @@ def test_grid_cell_ids_by_hand():
 
 
 def test_grid_cell_ids_with_all_segments_in_one_place():
+    """When every segment is at the same position, they all get cell 0 instead of a division by 0."""
     centroids = torch.tensor([[10.0, 57.0], [10.0, 57.0]], dtype=torch.float64)
     assert _grid_cell_ids(centroids, cells_per_side=4).tolist() == [0, 0]
 
 
 def test_check_masks_raises_error_for_overlap():
+    """_check_masks fails when a segment is in more than one split."""
     masks = _new_masks(3)
     masks["train"][0] = True
     masks["test"][0] = True
@@ -216,6 +229,7 @@ def test_check_masks_raises_error_for_overlap():
 
 
 def test_check_masks_raises_error_for_missing_segment():
+    """_check_masks fails when a labelled segment is in no split."""
     masks = _new_masks(3)
     masks["train"][0] = True
     with pytest.raises(AssertionError, match="cover exactly"):

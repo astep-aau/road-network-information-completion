@@ -1,3 +1,5 @@
+"""Tests for the map routes against a real database, with a fake segment that is rolled back afterwards."""
+
 import pytest
 
 from src.db.models import OsmEdge, Prediction
@@ -13,12 +15,14 @@ BOX = "min_lon=-171&min_lat=-81&max_lon=-169&max_lat=-79"
 
 
 async def test_road_types(db_client):
+    """/map/road-types returns the road type classes from the database."""
     response = await db_client.get("/map/road-types")
     assert response.status_code == 200
     assert all("class_id" in road_type and "name" in road_type for road_type in response.json())
 
 
 async def test_segment_without_label_is_missing(db_client, session):
+    """A segment without a label is in /map/missing, and /map/segments returns it with label null."""
     session.add(OsmEdge(fid=FAKE_ID, highway="service", geometry=LINE))
     await session.flush()
 
@@ -36,6 +40,7 @@ async def test_segment_without_label_is_missing(db_client, session):
 
 
 async def test_segments_with_prediction(db_client, session, run):
+    """With run_id, /map/segments also returns the road type the run predicted for the segment."""
     session.add(OsmEdge(fid=FAKE_ID, highway="service", geometry=LINE))
     await session.flush()
     # the run in the fixture is for a test attribute, but the prediction only needs a class id

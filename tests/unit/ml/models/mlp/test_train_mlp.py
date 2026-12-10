@@ -2,7 +2,7 @@
 
 """Test MLP training using artificial road segments instead of the full Beijing dataset."""
 
-"""Imports"""
+# Imports
 import pytest
 import torch
 import torch.nn.functional as F
@@ -18,7 +18,7 @@ from src.ml.models.mlp.train_mlp import train_mlp
 # tests/unit/ml/test_evaluation.py, so it is hidden here.
 pytestmark = pytest.mark.filterwarnings("ignore:No segments of road type:UserWarning")
 
-"""Create a small road network with known features, labels, and data partitions."""
+# Create a small road network with known features, labels, and data partitions.
 @pytest.fixture
 def small_road_network():
     # pytest.fixture makes this network available to tests that include small_road_network as an argument.
@@ -82,7 +82,7 @@ def small_road_network():
 
     return graph, train_mask, val_mask, class_weights, labels
 
-"""Reduce the number of training epochs to keep most tests fast."""
+# Reduce the number of training epochs to keep most tests fast.
 @pytest.fixture
 def few_epochs(monkeypatch):
     # monkeypatch temporarily changes the shared EPOCHS setting from config.py.
@@ -90,7 +90,7 @@ def few_epochs(monkeypatch):
     # pytest automatically restores the original setting after each test.
     monkeypatch.setattr(config, "EPOCHS", 5)
 
-"""Check that training returns one prediction for every road segment."""
+# Check that training returns one prediction for every road segment.
 def test_one_prediction_per_segment(small_road_network, few_epochs):
     # Get the artificial graph, training/validation masks, class weights, and usable labels.
     graph, train_mask, val_mask, class_weights, labels = small_road_network
@@ -104,7 +104,7 @@ def test_one_prediction_per_segment(small_road_network, few_epochs):
     # This includes the test segment and the unlabeled segment, even though neither is used for training.
     assert predictions.shape == (12,)
 
-"""Check that training with the same random seed produces identical results."""
+# Check that training with the same random seed produces identical results.
 def test_same_seed_gives_same_predictions(small_road_network, few_epochs):
     # Get the artificial graph, training/validation masks, class weights, and usable labels.
     graph, train_mask, val_mask, class_weights, labels = small_road_network
@@ -124,7 +124,7 @@ def test_same_seed_gives_same_predictions(small_road_network, few_epochs):
     assert torch.equal(first_predictions, second_predictions)
     assert first_epoch == second_epoch
 
-"""Check that the MLP learns the relationship between features and road types."""
+# Check that the MLP learns the relationship between features and road types.
 def test_predicts_all_validation_segments_correctly(small_road_network, monkeypatch):
     # Get the artificial graph, training/validation masks, class weights, and usable labels.
     graph, train_mask, val_mask, class_weights, labels = small_road_network
@@ -141,7 +141,7 @@ def test_predicts_all_validation_segments_correctly(small_road_network, monkeypa
     # Verify that it correctly predicts the validation segments it did not train on.
     assert torch.equal(predictions[val_mask], graph["y"][val_mask])
 
-"""Check that road-network connections do not influence MLP training."""
+# Check that road-network connections do not influence MLP training.
 def test_connections_do_not_change_training(small_road_network, few_epochs):
     # Get the artificial graph, training/validation masks, class weights, and usable labels.
     graph, train_mask, val_mask, class_weights, labels = small_road_network
@@ -170,7 +170,7 @@ def test_connections_do_not_change_training(small_road_network, few_epochs):
     assert torch.equal(with_connections, without_connections)
     assert with_epoch == without_epoch
 
-"""Record the labels, class weights, and validation scores used during training."""
+# Record the labels, class weights, and validation scores used during training.
 @pytest.fixture
 def training_spies(monkeypatch):
     # A spy records information passed to a function while still allowing the real function to execute.
@@ -226,7 +226,7 @@ def training_spies(monkeypatch):
     # Return the dictionary so tests can inspect what happened during training.
     return recorded
 
-"""Check that class weights are passed to the training loss in every epoch."""
+# Check that class weights are passed to the training loss in every epoch.
 def test_loss_uses_class_weights(small_road_network, few_epochs, training_spies):
     # Get the artificial graph, training/validation masks, class weights, and usable labels.
     graph, train_mask, val_mask, class_weights, labels = small_road_network
@@ -244,7 +244,7 @@ def test_loss_uses_class_weights(small_road_network, few_epochs, training_spies)
         assert weights is not None
         assert torch.equal(weights, class_weights)
 
-"""Check that the selected best epoch has the highest validation macro-F1."""
+# Check that the selected best epoch has the highest validation macro-F1.
 def test_best_epoch_has_highest_validation_f1(small_road_network, few_epochs, training_spies):
     # Get the artificial graph, training/validation masks, class weights, and usable labels.
     graph, train_mask, val_mask, class_weights, labels = small_road_network
@@ -263,7 +263,7 @@ def test_best_epoch_has_highest_validation_f1(small_road_network, few_epochs, tr
     # If multiple epochs achieve the same score, the earliest one should be selected.
     assert best_epoch == val_f1s.index(max(val_f1s)) + 1
 
-"""Give one segment a unique road-type label to detect label leakage."""
+# Give one segment a unique road-type label to detect label leakage.
 def give_unique_road_type(graph, segment, road_type):
     # This is a helper function, not a pytest test.
     # It assigns a road type to one segment that no other segment has.
@@ -278,7 +278,7 @@ def give_unique_road_type(graph, segment, road_type):
     changed_graph = {**graph, "y": changed_y}
     return changed_graph, labels_in_data(changed_y, graph["mask"])
 
-"""Check that test labels are never used during training or validation."""
+# Check that test labels are never used during training or validation.
 def test_test_labels_do_not_leak_into_training(small_road_network, few_epochs, training_spies):
     # Get the artificial graph, training/validation masks, class weights, and usable labels.
     graph, train_mask, val_mask, class_weights, _ = small_road_network
@@ -295,7 +295,7 @@ def test_test_labels_do_not_leak_into_training(small_road_network, few_epochs, t
     assert 2 not in training_spies["loss_labels"]
     assert 2 not in training_spies["evaluate_labels"]
 
-"""Check that validation labels are not used to calculate training loss."""
+# Check that validation labels are not used to calculate training loss.
 def test_validation_labels_do_not_leak_into_the_loss(
     small_road_network, few_epochs, training_spies,
 ):
@@ -314,7 +314,7 @@ def test_validation_labels_do_not_leak_into_the_loss(
     assert 3 not in training_spies["loss_labels"]
     assert 3 in training_spies["evaluate_labels"]
 
-"""Check that MLP training uses the currently configured hyperparameters."""
+# Check that MLP training uses the currently configured hyperparameters.
 def test_training_uses_current_mlp_settings(small_road_network, monkeypatch):
     # Get the artificial graph, training/validation masks, class weights, and usable labels.
     graph, train_mask, val_mask, class_weights, labels = small_road_network
@@ -364,7 +364,7 @@ def test_training_uses_current_mlp_settings(small_road_network, monkeypatch):
     assert optimizer_settings == [0.003]
 
 
-"""Check that the training curve gets one row per epoch."""
+# Check that the training curve gets one row per epoch.
 def test_history_has_one_row_per_epoch(small_road_network, few_epochs, training_spies):
     # The run scripts save the history in the database as the training curve of the run.
     graph, train_mask, val_mask, class_weights, labels = small_road_network

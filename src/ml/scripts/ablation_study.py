@@ -19,19 +19,21 @@ from src.ml.models.graphsage.train_graphsage import prepare_data as prepare_grap
 MODEL = "both"
 
 # Select the MLP hyperparameters to use for all feature sets.
+# Read from the MLP config, so the ablation always uses the same settings as the other MLP runs.
 MLP_HYPERPARAMETERS = {
-    "working_space": 512,
-    "dropout": 0.0,
-    "learning_rate": 0.02,
-    "class_weight_power": 0.0,
+    "working_space": mlp_config.WORKING_SPACE,
+    "dropout": mlp_config.DROPOUT,
+    "learning_rate": mlp_config.LEARNING_RATE,
+    "class_weight_power": config.CLASS_WEIGHT_POWER,
 }
 
 # Select the GraphSAGE hyperparameters to use for all feature sets.
+# Read from the GraphSAGE config, so the ablation always uses the same settings as the other GraphSAGE runs.
 GRAPHSAGE_HYPERPARAMETERS = {
-    "working_space": 512,
-    "dropout": 0.2,
-    "learning_rate": 0.01,
-    "class_weight_power": 0.0,
+    "working_space": graphsage_config.WORKING_SPACE,
+    "dropout": graphsage_config.DROPOUT,
+    "learning_rate": graphsage_config.LEARNING_RATE,
+    "class_weight_power": config.CLASS_WEIGHT_POWER,
 }
 
 # Feature columns: original features (0-3), trajectory features (4-9),

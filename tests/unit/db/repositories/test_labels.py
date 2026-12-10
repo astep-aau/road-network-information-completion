@@ -9,12 +9,14 @@ GEOMETRY = '{"type": "LineString", "coordinates": [[116.3, 39.9], [116.4, 40.0]]
 
 
 def session_returning(rows):
+    """A fake session whose query gives back these rows."""
     session = AsyncMock()
     session.execute.return_value = Mock(all=Mock(return_value=rows))
     return session
 
 
 async def test_map_features_without_run():
+    """Every row becomes a GeoJSON feature with its id, name and label, and without a predicted road type."""
     session = session_returning([(1, "Main Street", GEOMETRY, "primary"), (2, None, GEOMETRY, None)])
 
     features = await SegmentRepository(session).get_map_features(attribute_id=3, label_rule_version=1)
@@ -28,6 +30,8 @@ async def test_map_features_without_run():
 
 
 async def test_map_features_with_run_box_and_only_missing():
+    """With run_id, the box and only_missing: the feature also gets the predicted road type, and the query only
+    asks for the segments in the box without a label."""
     # with run_id every row has a fifth column: the predicted class
     session = session_returning([(2, None, GEOMETRY, None, "residential")])
 
