@@ -1,3 +1,5 @@
+# How to write tests
+
 ## Naming Convention
 ```python
 def test_<function>_<scenario>():
@@ -46,4 +48,12 @@ def test_square(input, expected):
 def test_divide_by_zero():
     with pytest.raises(ValueError, match="Cannot divide by zero"):
         divide(10, 0)
+```
+
+## Async Tests
+`async def test_...` runs without `@pytest.mark.asyncio`, because `asyncio_mode = "auto"` is set in `pyproject.toml`.
+```python
+async def test_get_run(client):
+    response = await client.get("/runs/1")
+    assert response.status_code == 200
 ```

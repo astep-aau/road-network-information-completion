@@ -2,7 +2,6 @@
 # runs in a transaction that is rolled back afterwards, so nothing is saved. The fixtures (session, segments, setup)
 # are in conftest.py.
 
-import pytest
 from sqlalchemy import select
 
 from src.db.models import Epoch, Metric, ModelRun, Prediction, RunStatus
@@ -11,7 +10,6 @@ from tests.integration.conftest import SEGMENT_IDS
 
 
 # Checks that the same split is found again instead of saved twice, and that a different split is saved as a new one
-@pytest.mark.asyncio
 async def test_same_split_is_reused(session, setup):
     attribute_id = setup["attribute"].attribute_id
     assignments = {SEGMENT_IDS[0]: "train", SEGMENT_IDS[1]: "val", SEGMENT_IDS[2]: "test"}
@@ -28,7 +26,6 @@ async def test_same_split_is_reused(session, setup):
 
 # Checks a whole run: started as "running", then the training curve, the scores, the predictions and the best epoch
 # are saved, and the run is "finished"
-@pytest.mark.asyncio
 async def test_run_is_saved_with_its_results(session, setup):
     attribute_id = setup["attribute"].attribute_id
     class_ids = {"primary": setup["primary"].class_id, "residential": setup["residential"].class_id}

@@ -1,3 +1,6 @@
+"""Tests for the SQL in src/db/scripts/create_trips.py against a real database, with fake trajectories that are rolled
+back afterwards."""
+
 import json
 from datetime import datetime, timezone
 
@@ -11,11 +14,12 @@ DATASET = "test_dataset"
 
 
 def utc(seconds):
-    # unix time -> datetime in UTC without time zone, like in the database
+    """unix time -> datetime in UTC without time zone, like in the database"""
     return datetime.fromtimestamp(seconds, timezone.utc).replace(tzinfo=None)
 
 
 async def add_trajectory(session, taxi_id, trajectory_id, gps_points, road_points):
+    """Adds one fake trajectory to the raw taxi data table (public.trajectories)."""
     await session.execute(
         text("""
             INSERT INTO public.trajectories (dataset, taxi_id, trajectory_id, gps_points, road_points)
@@ -27,6 +31,8 @@ async def add_trajectory(session, taxi_id, trajectory_id, gps_points, road_point
 
 
 async def test_create_trips(session, segments):
+    """Trajectories become trips and traversals: trip ids in taxi order, the right times and start point, and unknown
+    segments skipped."""
     # taxi "b" comes after "a", so its trip should get the higher id
     await add_trajectory(
         session, "b", "200:b",

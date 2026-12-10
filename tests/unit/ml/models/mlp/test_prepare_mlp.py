@@ -2,7 +2,9 @@
 
 """Test MLP data preparation without loading the full Beijing dataset."""
 
-"""Imports"""
+# Imports
+from types import SimpleNamespace
+
 import torch
 import src.ml.models.mlp.train_mlp as train_module
 from unittest.mock import Mock
@@ -11,10 +13,7 @@ from src.ml.class_weights import compute_class_weights
 from src.ml.data.road_graph_builder import ROAD_CLASSES
 from src.ml.evaluation import labels_in_data
 
-"""Check that data preparation preserves the splits and calculates class weights using training labels only."""
-"""
-TODO: commented out because load_segments replaced ShapefileMapLoader in #34. Update the test and remove these quotes.
-
+# Check that data preparation preserves the splits and calculates class weights using training labels only.
 def test_prepare_data_keeps_splits_and_uses_training_labels_only(monkeypatch):
     # monkeypatch is a pytest fixture that temporarily replaces functions or classes.
     # This allows us to test prepare_data() without loading the Beijing dataset.
@@ -38,26 +37,31 @@ def test_prepare_data_keeps_splits_and_uses_training_labels_only(monkeypatch):
         "test": torch.tensor([False, False, False, True, True, False]),
     }
 
-    # Create six empty placeholder objects instead of real road segments.
-    # object() creates an empty object, while _ ignores the counter from range(6).
-    segments = [object() for _ in range(6)]
+    # Create six placeholder objects instead of real road segments.
+    # SimpleNamespace creates an object with only the given attributes, while _ ignores the counter from range(6).
+    # prepare_data() only reads traversal_count (to print how many segments have traffic), so that is all they need.
+    segments = [SimpleNamespace(traversal_count=0) for _ in range(6)]
 
     # Mock() creates substitute objects whose methods return predefined values.
-    # The file loader returns our placeholder segments, and the graph builder returns our artificial graph.
-    loader = Mock()
-    loader.get_segments.return_value = segments
+    # The database loader returns our placeholder segments, and the graph builder returns our artificial graph.
+    load_segments = Mock(return_value = segments)
 
     builder = Mock()
     builder.get_static_components.return_value = graph
 
-    # Make the mocked constructors return our objects and the split function return our fixed masks.
-    loader_class = Mock(return_value = loader)
+    # add_neighbour_label_features() gives x new columns, and prepare_data() then puts builder.x in the graph.
+    # side_effect runs this lambda when the method is called, so builder.x becomes a tensor like in the real builder.
+    x_with_neighbour_features = torch.arange(18, dtype=torch.float).reshape(6, 3)
+    builder.add_neighbour_label_features.side_effect = (
+        lambda train_mask: setattr(builder, "x", x_with_neighbour_features))
+
+    # Make the mocked constructor return our builder and the split function return our fixed masks.
     builder_class = Mock(return_value = builder)
     split_function = Mock(return_value = masks)
 
     # Replace the real dependencies inside train_mlp.py during this test.
     # monkeypatch.setattr() automatically restores them afterward.
-    monkeypatch.setattr(train_module, "ShapefileMapLoader", loader_class)
+    monkeypatch.setattr(train_module, "load_segments", load_segments)
     monkeypatch.setattr(train_module, "RoadGraphBuilder", builder_class)
     monkeypatch.setattr(train_module, "make_split_masks", split_function)
 
@@ -66,12 +70,14 @@ def test_prepare_data_keeps_splits_and_uses_training_labels_only(monkeypatch):
 
     # assert_called_once_with() verifies that each mocked function was called exactly once
     # with the expected arguments.
-    loader_class.assert_called_once_with(config.DATA_DIR)
+    load_segments.assert_called_once_with()
     builder_class.assert_called_once_with(segments)
     split_function.assert_called_once_with(graph)
 
     # Standardization must use the training mask so validation and test data cannot influence its statistics.
     builder.standardize_features.assert_called_once_with(segments, masks["train"])
+    # The neighbour label shares must also only count training labels.
+    builder.add_neighbour_label_features.assert_called_once_with(masks["train"])
 
     # Verify that the original graph and the correct partition masks are returned.
     # torch.equal() compares tensor values, while 'is' checks that both variables reference the same object.
@@ -95,4 +101,3 @@ def test_prepare_data_keeps_splits_and_uses_training_labels_only(monkeypatch):
     # labels_in_data() returns the road types with usable labels for evaluation.
     expected_labels = labels_in_data(graph["y"], graph["mask"])
     assert labels == expected_labels
-"""

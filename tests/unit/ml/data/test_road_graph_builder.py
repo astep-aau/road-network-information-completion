@@ -1,3 +1,5 @@
+"""Tests for src/ml/data/road_graph_builder.py: how the road segments become a graph with features and labels."""
+
 import math
 import pytest
 import torch
@@ -44,6 +46,7 @@ def segments():
 
 
 def test_keys_and_geometry(segments):
+    """Every segment gets a key (first edge id, u, v) and keeps its points, in the order of the input."""
     builder = RoadGraphBuilder(segments)
 
     assert builder.seg_key == [(10, 1, 2), (11, 2, 3), (20, 2, 5), (30, 5, 6)]
@@ -51,11 +54,13 @@ def test_keys_and_geometry(segments):
 
 
 def test_both_directions_map_to_the_same_segment(segments):
+    """Both edge ids of a two-way road point to the same segment."""
     builder = RoadGraphBuilder(segments)
     assert builder.edge_to_segment == {10: 0, 11: 1, 20: 2, 21: 2, 30: 3}
 
 
 def test_labels_and_mask(segments):
+    """The label is the index of the road type in ROAD_CLASSES. A segment without one gets -1 and mask False."""
     builder = RoadGraphBuilder(segments)
 
     primary, residential = ROAD_CLASSES.index("primary"), ROAD_CLASSES.index("residential")
@@ -64,6 +69,7 @@ def test_labels_and_mask(segments):
 
 
 def test_features(segments):
+    """The map features match a calculation by hand: log(length), curvature and one-way, before standardising."""
     builder = RoadGraphBuilder(segments)
     assert builder.x.shape == (4, 10)
 
@@ -82,6 +88,7 @@ def test_features(segments):
 
 
 def test_line_graph_edges(segments):
+    """Segments that share a junction are connected, in both directions."""
     builder = RoadGraphBuilder(segments)
 
     # Segments 0, 1, 2 meet at junction 2; segments 2 and 3 meet at junction 5
@@ -90,11 +97,13 @@ def test_line_graph_edges(segments):
 
 
 def test_connection_count_feature(segments):
+    """Column 3 is the number of segments each segment is connected to."""
     builder = RoadGraphBuilder(segments)
     assert builder.x[:, 3].tolist() == [2, 2, 3, 1]
 
 
 def test_parallel_segments_are_connected_once():
+    """Two segments between the same two junctions are connected only once, not once per shared junction."""
     segs = [
         Segment(edge_ids=[1], u=1, v=2, points=[A, B]),
         Segment(edge_ids=[2], u=1, v=2, points=[A, BEND, B]),
@@ -104,6 +113,7 @@ def test_parallel_segments_are_connected_once():
 
 
 def test_loop_segment_is_not_connected_to_itself():
+    """A loop is not its own neighbour, and its curvature is 1 because its start and end are the same point."""
     loop = Segment(edge_ids=[1], u=1, v=1, points=[A, B, BEND, A], label=None)
     builder = RoadGraphBuilder([loop])
 
@@ -113,16 +123,19 @@ def test_loop_segment_is_not_connected_to_itself():
 
 
 def test_zero_length_segment_has_finite_features():
+    """A segment of length 0 gets finite features, not -inf from log(0) or NaN from dividing by 0."""
     builder = RoadGraphBuilder([Segment(edge_ids=[1], u=1, v=2, points=[A, A], label=None)])
     assert torch.isfinite(builder.x).all()
 
 
 def test_straight_segment_has_curvature_in_range():
+    """Curvature stays between 0 and 1, also when rounding makes a straight road a tiny bit off."""
     builder = RoadGraphBuilder([Segment(edge_ids=[1], u=1, v=2, points=[A, B, C], label=None)])
     assert 0.0 <= builder.x[0, 1].item() <= 1.0
 
 
 def test_duplicate_edge_id_raises():
+    """The same edge id in two segments is an error, because every edge must belong to one segment."""
     duplicates = [
         Segment(edge_ids=[1], u=1, v=2, points=[A, B], label=None),
         Segment(edge_ids=[1], u=2, v=3, points=[B, C], label=None),
@@ -132,11 +145,13 @@ def test_duplicate_edge_id_raises():
 
 
 def test_get_static_components_keys(segments):
+    """get_static_components returns every part of the graph the models and the split use."""
     components = RoadGraphBuilder(segments).get_static_components()
     assert set(components.keys()) == {'x', 'y', 'mask', 'edge_index', 'seg_key', 'geometry', 'edge_to_segment'}
 
 
 def test_mean_and_std_known_values():
+    """mean_and_std matches a calculation by hand (the standard deviation of all values, not a sample)."""
     mean, std = mean_and_std([2, 4, 4, 4, 5, 5, 7, 9])
 
     assert mean == pytest.approx(5.0)
@@ -144,6 +159,7 @@ def test_mean_and_std_known_values():
 
 
 def test_mean_and_std_identical_values_use_std_of_one():
+    """When every value is the same, std is 1 instead of 0, so standardising never divides by 0."""
     mean, std = mean_and_std([3.0, 3.0, 3.0])
 
     assert mean == pytest.approx(3.0)
@@ -151,6 +167,7 @@ def test_mean_and_std_identical_values_use_std_of_one():
 
 
 def test_mean_and_std_single_value_uses_std_of_one():
+    """With one value, std is 1 instead of 0, so standardising never divides by 0."""
     assert mean_and_std([7.0]) == (7.0, 1.0)
 
 
@@ -161,10 +178,12 @@ def test_mean_and_std_single_value_uses_std_of_one():
     (3.0, 3.0, 1.0, 0.0),
 ])
 def test_standardize(x, mean, std, expected):
+    """standardize gives the z-score (x - mean) / std."""
     assert standardize(x, mean, std) == pytest.approx(expected)
 
 
 def test_compute_raw_features_are_unscaled(segments):
+    """compute_raw_features gives the map features before standardising."""
     log_length, curvature, one_way = compute_raw_features(segments[0])
 
     assert log_length == pytest.approx(math.log(haversine(A, B)))
@@ -173,6 +192,7 @@ def test_compute_raw_features_are_unscaled(segments):
 
 
 def test_fit_standardizer_matches_raw_features(segments):
+    """fit_standardizer gives the mean and std of the raw length, curvature and degree."""
     raw = [compute_raw_features(segment) for segment in segments]
 
     length_mean, length_std, curv_mean, curv_std, degree_mean, degree_std = fit_standardizer(segments, DEGREES)
@@ -183,6 +203,7 @@ def test_fit_standardizer_matches_raw_features(segments):
 
 
 def test_standardized_training_features_have_mean_zero_and_std_one(segments):
+    """After standardising, length, curvature and degree have mean 0 and std 1 over the segments it was fitted on."""
     stats = fit_standardizer(segments, DEGREES)
 
     rows = [compute_features(segment, degree, *stats) for segment, degree in zip(segments, DEGREES)]
@@ -194,6 +215,7 @@ def test_standardized_training_features_have_mean_zero_and_std_one(segments):
 
 
 def test_compute_features_applies_z_score_to_length_curvature_and_degree(segments):
+    """compute_features standardises length, curvature and degree with the given mean and std."""
     log_length, curvature, _ = compute_raw_features(segments[2])
 
     z_length, z_curvature, _, z_degree = compute_features(segments[2], 3, 1.0, 2.0, 0.5, 0.25, 2.0, 4.0)
@@ -205,12 +227,14 @@ def test_compute_features_applies_z_score_to_length_curvature_and_degree(segment
 
 @pytest.mark.parametrize("index,expected", [(0, 1), (2, 0)])
 def test_compute_features_does_not_standardize_one_way(segments, index, expected):
+    """One-way stays 0 or 1, because it is a yes/no feature."""
     stats = fit_standardizer(segments, DEGREES)
 
     assert compute_features(segments[index], DEGREES[index], *stats)[2] == expected
 
 
 def test_compute_features_keeps_identical_training_values_finite():
+    """When every training segment has the same values, the features are 0 and not NaN."""
     identical = [Segment(edge_ids=[i], u=i, v=i + 1, points=[A, B]) for i in range(3)]
     stats = fit_standardizer(identical, [1, 1, 1])
 
@@ -220,6 +244,7 @@ def test_compute_features_keeps_identical_training_values_finite():
 
 
 def test_standardize_features_uses_stats_from_training_segments_only(segments):
+    """The mean and std come from the training segments only, but every segment is standardised with them."""
     builder = RoadGraphBuilder(segments)
     train_mask = torch.tensor([True, False, True, False])
     stats = fit_standardizer([segments[0], segments[2]], [DEGREES[0], DEGREES[2]])
@@ -235,6 +260,7 @@ def test_standardize_features_uses_stats_from_training_segments_only(segments):
 
 
 def test_standardize_features_is_not_affected_by_non_training_segments(segments):
+    """Changing a segment outside the training set does not change the features of the training segments."""
     train_mask = torch.tensor([True, True, True, False])
     changed = list(segments)
     changed[3] = Segment(edge_ids=[30], u=5, v=6, points=[D, (10.5, 54.5)], label=None, oneway=None)
@@ -247,6 +273,7 @@ def test_standardize_features_is_not_affected_by_non_training_segments(segments)
 
 
 def test_standardize_features_keeps_one_way_binary(segments):
+    """standardize_features leaves one-way as 0 or 1."""
     builder = RoadGraphBuilder(segments)
 
     builder.standardize_features(segments, torch.tensor([True, True, True, True]))
@@ -255,6 +282,7 @@ def test_standardize_features_keeps_one_way_binary(segments):
 
 
 def test_standardize_features_updates_static_components(segments):
+    """The graph from get_static_components gets the standardised features too, without calling it again."""
     builder = RoadGraphBuilder(segments)
     graph = builder.get_static_components()
 
@@ -265,6 +293,7 @@ def test_standardize_features_updates_static_components(segments):
 
 
 def test_standardize_features_twice_gives_the_same_result(segments):
+    """Standardising twice gives the same features as once, because it always starts from the raw values."""
     builder = RoadGraphBuilder(segments)
     train_mask = torch.tensor([True, True, False, False])
 
@@ -280,6 +309,7 @@ def test_standardize_features_twice_gives_the_same_result(segments):
 
 @pytest.mark.parametrize("road_type", ROAD_CLASSES)
 def test_label_is_the_index_in_road_classes(road_type):
+    """Every road type in ROAD_CLASSES becomes its own index as label."""
     seg = Segment(edge_ids=[1], u=1, v=2, points=[A, B], label=road_type)
 
     builder = RoadGraphBuilder([seg])
@@ -289,6 +319,7 @@ def test_label_is_the_index_in_road_classes(road_type):
 
 
 def test_label_not_in_classes_is_unlabelled():
+    """A label that is not in the class list is treated as unlabelled."""
     seg = Segment(edge_ids=[1], u=1, v=2, points=[A, B], label="primary")
 
     builder = RoadGraphBuilder([seg], classes=["residential"])
@@ -298,6 +329,7 @@ def test_label_not_in_classes_is_unlabelled():
 
 
 def test_unlabelled_segment_stays_in_the_graph_as_a_neighbour():
+    """An unlabelled segment is still in the graph and connected, so it can be a neighbour."""
     segs = [
         Segment(edge_ids=[1], u=1, v=2, points=[A, B], label="primary"),
         Segment(edge_ids=[2], u=2, v=3, points=[B, C], label=None),
@@ -313,12 +345,14 @@ def test_unlabelled_segment_stays_in_the_graph_as_a_neighbour():
 # Traffic features
 
 def test_segment_without_traffic_has_zero_traffic_features():
+    """A segment without traffic gets 0 for every traffic feature."""
     seg = Segment(edge_ids=[1], u=1, v=2, points=[A, B])
 
     assert compute_raw_traffic_features(seg) == [0.0, 0, 0.0, 0.0, 0.0, 0.0]
 
 
 def test_raw_traffic_features():
+    """The raw traffic features: log(count + 1), has traffic, speed, acceleration, speed std and slow share."""
     seg = Segment(edge_ids=[1], u=1, v=2, points=[A, B], traversal_count=9, avg_speed=12.5, avg_acceleration=-0.5,
                   speed_std=3.0, slow_share=0.25)
 
@@ -326,6 +360,7 @@ def test_raw_traffic_features():
 
 
 def test_traffic_features_are_columns_4_to_9(segments):
+    """The six traffic features are columns 4 to 9 of x, after the four map features."""
     segments[0].traversal_count = 3
     segments[0].avg_speed = 10.0
     segments[0].avg_acceleration = 0.5
@@ -339,6 +374,7 @@ def test_traffic_features_are_columns_4_to_9(segments):
 
 
 def test_traffic_standardizer_only_uses_known_speeds():
+    """The mean and std of the speeds only use segments with traffic, but the count uses every segment."""
     segs = [
         Segment(edge_ids=[1], u=1, v=2, points=[A, B], traversal_count=1, avg_speed=10.0),
         Segment(edge_ids=[2], u=2, v=3, points=[B, C], traversal_count=1, avg_speed=20.0),
@@ -359,6 +395,7 @@ def test_traffic_standardizer_only_uses_known_speeds():
 
 
 def test_missing_speed_gets_z_zero_and_has_traffic_stays_binary():
+    """A missing traffic value gets z-score 0 (the mean), and has traffic stays 0 or 1."""
     known = Segment(edge_ids=[1], u=1, v=2, points=[A, B], traversal_count=4, avg_speed=20.0, avg_acceleration=1.0,
                     speed_std=3.0, slow_share=0.5)
     missing = Segment(edge_ids=[2], u=2, v=3, points=[B, C])
@@ -372,6 +409,7 @@ def test_missing_speed_gets_z_zero_and_has_traffic_stays_binary():
 # Neighbour label features
 
 def test_neighbour_labels_are_shares_of_training_neighbours(segments):
+    """Columns 10 onwards are the share of each road type among a segment's neighbours, counting all neighbours."""
     # segments 0 and 1 are primary, 2 is residential, 3 has no label (see the fixture)
     builder = RoadGraphBuilder(segments)
     train_mask = torch.tensor([True, True, True, False])
@@ -389,6 +427,7 @@ def test_neighbour_labels_are_shares_of_training_neighbours(segments):
 
 
 def test_neighbour_labels_only_use_training_segments(segments):
+    """Only the labels of training segments are counted, so validation and test labels never leak into the features."""
     builder = RoadGraphBuilder(segments)
     # segment 2 (residential) is not a training segment, so segment 3 must not see its label
     train_mask = torch.tensor([True, True, False, False])
@@ -399,6 +438,7 @@ def test_neighbour_labels_only_use_training_segments(segments):
 
 
 def test_neighbour_labels_never_use_the_own_label():
+    """A segment never counts its own label."""
     # one training segment without neighbours: its own label must not show up
     seg = Segment(edge_ids=[1], u=1, v=2, points=[A, B], label="primary")
     builder = RoadGraphBuilder([seg])
@@ -409,6 +449,7 @@ def test_neighbour_labels_never_use_the_own_label():
 
 
 def test_neighbour_labels_keep_the_other_features(segments):
+    """Adding the neighbour label columns leaves the first ten columns as they were."""
     builder = RoadGraphBuilder(segments)
     train_mask = torch.tensor([True, True, True, False])
     builder.standardize_features(segments, train_mask)
@@ -420,6 +461,7 @@ def test_neighbour_labels_keep_the_other_features(segments):
 
 
 def test_neighbour_label_shares_function(segments):
+    """neighbour_label_shares only counts the labels where known is True, and divides by all neighbours."""
     builder = RoadGraphBuilder(segments)
     known = torch.tensor([True, True, True, False])
 
@@ -433,6 +475,7 @@ def test_neighbour_label_shares_function(segments):
 
 
 def test_hidden_label_is_not_counted(segments):
+    """A hidden label (known False) is not counted by its neighbours. Group hiding during training relies on this."""
     builder = RoadGraphBuilder(segments)
     # segment 2 (residential) is hidden, so its neighbour 3 must not see residential
     known = torch.tensor([True, True, False, False])

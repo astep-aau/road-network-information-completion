@@ -27,6 +27,8 @@ def fake_engine(monkeypatch):
 
 
 async def test_prints_what_it_finds(fake_engine, capsys):
+    """The script prints where it connects, the Postgres version, the migration and the counts, and closes the
+    connections."""
     engine, _ = fake_engine
 
     await check_connection.main()
@@ -40,12 +42,14 @@ async def test_prints_what_it_finds(fake_engine, capsys):
 
 
 async def test_password_is_not_printed(fake_engine, capsys):
+    """The database password from DATABASE_URL is never printed."""
     await check_connection.main()
 
     assert "secret" not in capsys.readouterr().out
 
 
 async def test_tells_how_to_make_labels_when_there_are_none(fake_engine, capsys):
+    """With 0 labels, the script prints the command that creates them."""
     _, connection = fake_engine
     connection.scalar.side_effect = ["PostgreSQL 18.1", 180000, 0]
 
@@ -55,6 +59,7 @@ async def test_tells_how_to_make_labels_when_there_are_none(fake_engine, capsys)
 
 
 async def test_prints_failed_and_closes_the_connections(fake_engine, capsys):
+    """When a check fails, the script prints FAILED with the reason, and still closes the connections."""
     engine, _ = fake_engine
     check_connection.check_database.side_effect = RuntimeError("migration 007 is missing")
 

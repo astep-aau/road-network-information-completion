@@ -2,7 +2,7 @@
 
 """Test MLP hyperparameter sweeps without running full training experiments."""
 
-"""Imports"""
+# Imports
 import csv
 import itertools
 from pathlib import Path
@@ -14,7 +14,7 @@ from src.ml.class_weights import compute_class_weights
 from src.ml.data.road_graph_builder import ROAD_CLASSES
 from src.ml.models.mlp import mlp_config
 
-"""Create a small graph with fixed training, validation, and test partitions."""
+# Create a small graph with fixed training, validation, and test partitions.
 @pytest.fixture
 def sweep_graph():
     # pytest.fixture makes this graph available to any test that includes sweep_graph as an argument.
@@ -40,7 +40,7 @@ def sweep_graph():
     # Return the graph, its partitions, and the three road types present in the data.
     return graph, train_mask, val_mask, test_mask, [0, 1, 7]
 
-"""Check that the sweep evaluates configurations on validation data and saves the best results first."""
+# Check that the sweep evaluates configurations on validation data and saves the best results first.
 def test_sweep_uses_validation_only_and_saves_sorted_results(monkeypatch, tmp_path, sweep_graph):
     # monkeypatch temporarily replaces functions or settings and restores them afterward.
     # tmp_path is a pytest fixture that creates a temporary directory for the CSV results.
@@ -146,7 +146,7 @@ def test_sweep_uses_validation_only_and_saves_sorted_results(monkeypatch, tmp_pa
     assert rows[0]["best_epochs"] == "2 3"
     assert rows[0]["macro_f1_by_seed"] == "1.0000 1.0000"
 
-"""Check that temporary hyperparameters are restored even if training fails."""
+# Check that temporary hyperparameters are restored even if training fails.
 def test_sweep_restores_configuration_when_training_fails(monkeypatch, tmp_path, sweep_graph):
     # Use the same artificial data as the previous test.
     graph, train_mask, val_mask, test_mask, labels = sweep_graph
@@ -190,7 +190,7 @@ def test_sweep_restores_configuration_when_training_fails(monkeypatch, tmp_path,
     assert config.CLASS_WEIGHT_POWER == original_power
     assert not results_file.exists()
 
-"""Check that invalid sweep settings are rejected before loading any data."""
+# Check that invalid sweep settings are rejected before loading any data.
 # pytest.mark.parametrize() runs the same test with multiple sets of arguments.
 # Here, we test an unknown hyperparameter name and a hyperparameter with no values.
 # Each case provides the invalid settings and the expected error message.
@@ -221,7 +221,7 @@ def test_sweep_rejects_invalid_settings_before_loading_data(monkeypatch, setting
     with pytest.raises(ValueError, match = message):
         sweep_module.main()
 
-"""Prepare a small sweep for testing resumption without real training or a database."""
+# Prepare a small sweep for testing resumption without real training or a database.
 @pytest.fixture
 def resumable_sweep(monkeypatch, tmp_path, sweep_graph):
     # Use the artificial graph and fixed partitions from sweep_graph.
@@ -244,7 +244,7 @@ def resumable_sweep(monkeypatch, tmp_path, sweep_graph):
     ))
     return graph, results_file
 
-"""Check that an interrupted sweep skips completed configurations and repeats unfinished ones."""
+# Check that an interrupted sweep skips completed configurations and repeats unfinished ones.
 def test_sweep_resumes_completed_configurations(monkeypatch, resumable_sweep):
     graph, results_file = resumable_sweep
     # Record the hidden size and seed of each attempted training run.
@@ -298,7 +298,7 @@ def test_sweep_resumes_completed_configurations(monkeypatch, resumable_sweep):
     assert train_calls == []
     assert results_file.read_bytes() == saved_results
 
-"""Check that incompatible or incomplete results cannot be resumed."""
+# Check that incompatible or incomplete results cannot be resumed.
 # Run the same test for each change that should invalidate the saved results.
 @pytest.mark.parametrize("change", ["epochs", "seeds", "split_seed", "duplicate", "missing_seed"])
 def test_sweep_rejects_incompatible_results(monkeypatch, resumable_sweep, change):
@@ -343,7 +343,7 @@ def test_sweep_rejects_incompatible_results(monkeypatch, resumable_sweep, change
         sweep_module.main()
     assert results_file.read_bytes() == saved_results
 
-"""Check that a failed CSV replacement preserves the previous completed results."""
+# Check that a failed CSV replacement preserves the previous completed results.
 def test_sweep_preserves_results_when_saving_fails(monkeypatch, resumable_sweep):
     graph, results_file = resumable_sweep
 
@@ -368,7 +368,7 @@ def test_sweep_preserves_results_when_saving_fails(monkeypatch, resumable_sweep)
         sweep_module.save_results(rows)
     assert results_file.read_bytes() == saved_results
 
-"""Check that all combinations of the investigated hyperparameters are evaluated."""
+# Check that all combinations of the investigated hyperparameters are evaluated.
 def test_sweep_evaluates_full_grid(monkeypatch, resumable_sweep):
     graph, results_file = resumable_sweep
 

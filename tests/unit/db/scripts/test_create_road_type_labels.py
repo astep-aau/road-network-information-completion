@@ -34,6 +34,7 @@ def repositories(fake_database, monkeypatch):
 
 
 async def test_only_missing_classes_are_added(repositories):
+    """Road types that already exist as classes are not added again."""
     await labels_script.create_road_type_labels()
 
     # primary is there already, so every other road type is added once
@@ -42,6 +43,7 @@ async def test_only_missing_classes_are_added(repositories):
 
 
 async def test_labels_follow_the_rule(repositories):
+    """Every segment gets the class of its road type from road_type_from_tag, and segments without one get no label."""
     await labels_script.create_road_type_labels()
 
     # primary_link becomes primary (10), service gets no label, motorway gets the first new class id (11)
@@ -51,6 +53,7 @@ async def test_labels_follow_the_rule(repositories):
 
 
 async def test_without_road_type_attribute(repositories):
+    """Without the road_type attribute the script stops and says to run the migrations, before saving anything."""
     repositories["get_by_name"].return_value = None
 
     with pytest.raises(RuntimeError, match="Run the migrations"):
@@ -59,6 +62,7 @@ async def test_without_road_type_attribute(repositories):
 
 
 async def test_main_closes_the_connections_after_an_error(fake_database, monkeypatch):
+    """main() closes the connections even when creating the labels fails."""
     _, engine = fake_database(labels_script)
     monkeypatch.setattr(labels_script, "create_road_type_labels", AsyncMock(side_effect=RuntimeError("failed")))
 

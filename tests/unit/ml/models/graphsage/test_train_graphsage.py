@@ -375,6 +375,8 @@ def test_without_neighbour_labels_keeps_group_training(small_road_network, few_e
     assert all(scores.shape[0] == 2 for scores in training_spies["loss_scores"])
 
 def test_groups_must_be_at_least_two(small_road_network, few_epochs, monkeypatch):
+    """GROUPS = 1 is rejected: with one group every training label would be hidden at once, so no labels would be left
+    to show."""
     graph, train_mask, val_mask, class_weights, labels = small_road_network
     monkeypatch.setattr(sage_config, "GROUPS", 1)
 

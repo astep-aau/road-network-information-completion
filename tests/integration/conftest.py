@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from src.db.models import OsmEdge, TaskType
+from src.db.models import AttributeClass, LabelRule, OsmEdge, TaskType
 from src.db.repositories import (
     AttributeRepository,
     FeatureSetRepository,
@@ -29,7 +29,7 @@ SEGMENT_IDS = [9000000001, 9000000002, 9000000003]
 
 
 def pytest_collection_modifyitems(config, items):
-    # skip the integration tests if there is no test database
+    """pytest calls this after finding the tests. It skips the integration tests if there is no test database."""
     if TEST_DATABASE_URL:
         return
     for item in items:
@@ -39,6 +39,8 @@ def pytest_collection_modifyitems(config, items):
 
 @pytest_asyncio.fixture
 async def engine():
+    """An engine for the test database. NullPool opens a new connection every time instead of keeping a pool, so no
+    connection is left open between tests."""
     engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
     yield engine
     await engine.dispose()
@@ -46,6 +48,7 @@ async def engine():
 
 @pytest_asyncio.fixture
 async def session(engine):
+    """A session inside a transaction that is rolled back after the test, so nothing the test writes is saved."""
     async with engine.connect() as connection:
         transaction = await connection.begin()
         # "create_savepoint" makes the session use savepoints, so the outer transaction can be rolled back
@@ -70,8 +73,6 @@ async def segments(session):
 @pytest_asyncio.fixture
 async def setup(session, segments):
     """Creates an attribute with two classes, a label rule, a split and a feature set."""
-    from src.db.models import AttributeClass, LabelRule
-
     attribute = await AttributeRepository(session).create(name="test_attribute", task_type=TaskType.CLASSIFICATION)
     primary = AttributeClass(attribute_id=attribute.attribute_id, name="primary", category="major")
     residential = AttributeClass(attribute_id=attribute.attribute_id, name="residential", category="minor")
@@ -93,6 +94,7 @@ async def setup(session, segments):
 
 @pytest_asyncio.fixture
 async def run(session, setup):
+    """A model run with status "running" for the attribute, split and feature set from setup."""
     return await ModelRunRepository(session).start_run(
         attribute_id=setup["attribute"].attribute_id,
         label_rule_version=1,

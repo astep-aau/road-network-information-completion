@@ -11,27 +11,31 @@ from src.db.models import SCHEMA, Base
 
 
 def type_name(column_type):
-    # turn the type into text like "integer" or "double precision" so we can compare them
+    """turn the type into text like "integer" or "double precision" so we can compare them"""
     return column_type.compile(dialect=postgresql.dialect()).lower().replace(SCHEMA + ".", "")
 
 
 def read_columns(sync_connection, table):
+    """Reads the columns of a table from the database: {name: column info}."""
     inspector = inspect(sync_connection)
     columns = inspector.get_columns(table.name, table.schema)
     return {column["name"]: column for column in columns}
 
 
 async def test_database_has_expected_migration(engine):
+    """The test database has the migration our code expects (EXPECTED_MIGRATION)."""
     await check_database(engine)
 
 
 async def test_missing_migration_gives_error(engine):
+    """check_database fails when the expected migration is missing."""
     with pytest.raises(RuntimeError):
         await check_database(engine, expected_migration="attribute_prediction/9999_not_real.sql")
 
 
 @pytest.mark.parametrize("table", Base.metadata.tables.values(), ids=lambda table: table.fullname)
 async def test_model_matches_database(engine, table):
+    """Every model class has the same columns, types and NOT NULL settings as its table."""
     async with engine.connect() as connection:
         db_columns = await connection.run_sync(read_columns, table)
 

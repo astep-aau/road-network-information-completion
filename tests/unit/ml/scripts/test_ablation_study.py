@@ -2,7 +2,7 @@
 
 """Regression tests for the feature ablation study without real data or model training."""
 
-"""Imports"""
+# Imports
 import csv
 import pytest
 import torch
@@ -96,7 +96,7 @@ def ablation_case(request, monkeypatch, tmp_path):
     # Return the artificial graph, settings, and recorded preparation calls for the tests below.
     return model, model_config, hyperparameters, graph, train_mask, val_mask, class_weights, labels, prepare_calls
 
-"""Return the settings temporarily changed by the ablation study."""
+# Return the settings temporarily changed by the ablation study.
 def current_settings(model_config):
     # This helper reads the three model-specific hyperparameters and the shared class-weight power.
     # Returning them as a tuple makes it possible to compare the settings before and after an experiment.
@@ -107,7 +107,7 @@ def current_settings(model_config):
         config.CLASS_WEIGHT_POWER,
     )
 
-"""Check feature selection, fixed hyperparameters, validation evaluation and CSV output for both models."""
+# Check feature selection, fixed hyperparameters, validation evaluation and CSV output for both models.
 def test_ablation_evaluates_all_feature_sets(ablation_case, monkeypatch, tmp_path):
     # Get the artificial graph, selected model settings, and recorded data preparation calls.
     model, model_config, hyperparameters, graph, train_mask, val_mask, class_weights, labels, prepare_calls = ablation_case
@@ -262,7 +262,7 @@ def test_ablation_evaluates_all_feature_sets(ablation_case, monkeypatch, tmp_pat
             assert int(row["groups"]) == graphsage_config.GROUPS
             assert int(row["validate_every"]) == graphsage_config.VALIDATE_EVERY
 
-"""Check that temporary hyperparameters are restored even if training fails."""
+# Check that temporary hyperparameters are restored even if training fails.
 def test_ablation_restores_configuration_when_training_fails(ablation_case, monkeypatch, tmp_path):
     # Get the selected model and its configuration. *_ collects the remaining fixture values without using them.
     # Save the original hyperparameters before running an experiment that will deliberately fail.
@@ -286,7 +286,7 @@ def test_ablation_restores_configuration_when_training_fails(ablation_case, monk
     assert current_settings(model_config) == original_settings
     assert not (tmp_path / "artifacts" / f"{model}_ablation_study.csv").exists()
 
-"""Check that incorrect input feature counts are rejected before training."""
+# Check that incorrect input feature counts are rejected before training.
 def test_ablation_rejects_incorrect_feature_count(ablation_case, monkeypatch, tmp_path):
     # Get the selected model, its configuration, and the artificial graph. Ignore the remaining fixture values.
     model, model_config, _, graph, *_ = ablation_case
@@ -312,7 +312,7 @@ def test_ablation_rejects_incorrect_feature_count(ablation_case, monkeypatch, tm
     assert current_settings(model_config) == original_settings
     assert not (tmp_path / "artifacts" / f"{model}_ablation_study.csv").exists()
 
-"""Check that an unsupported model name is rejected."""
+# Check that an unsupported model name is rejected.
 def test_ablation_rejects_unknown_model():
     # run_ablation() accepts "mlp" or "graphsage". An unsupported model name must raise ValueError.
     with pytest.raises(ValueError, match = "Unknown model"):

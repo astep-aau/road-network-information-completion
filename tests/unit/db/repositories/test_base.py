@@ -9,6 +9,7 @@ from src.db.repositories import AttributeRepository
 
 
 async def test_update_missing_row_raises_not_found():
+    """update() on an id that does not exist raises NotFoundError (the API turns it into a 404)."""
     session = AsyncMock()
     session.get.return_value = None
     with pytest.raises(NotFoundError):

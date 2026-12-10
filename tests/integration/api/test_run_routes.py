@@ -1,3 +1,5 @@
+"""Tests for the run routes against a real database, with a test run that is rolled back afterwards."""
+
 import pytest
 
 from src.db.models import MetricLevel, Partition
@@ -8,6 +10,7 @@ pytestmark = pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL
 
 
 async def test_list_runs(db_client, run):
+    """GET /runs/ returns the runs newest first, with their settings and status."""
     response = await db_client.get("/runs/")
     assert response.status_code == 200
 
@@ -20,6 +23,7 @@ async def test_list_runs(db_client, run):
 
 
 async def test_get_run_with_epochs_and_metrics(db_client, session, run):
+    """GET /runs/{run_id} returns the run with its epochs sorted and its scores."""
     epochs = EpochRepository(session)
     # added in the wrong order on purpose, the API should sort them
     await epochs.create(run_id=run.run_id, epoch=2, train_loss=0.4, val_loss=0.5, val_macro_f1=0.6)
@@ -38,5 +42,6 @@ async def test_get_run_with_epochs_and_metrics(db_client, session, run):
 
 
 async def test_get_missing_run(db_client):
+    """GET /runs/{run_id} answers 404 for a run that does not exist."""
     response = await db_client.get("/runs/-1")
     assert response.status_code == 404

@@ -2,7 +2,7 @@
 
 """Test the MLP model architecture and behavior without running training."""
 
-"""Imports"""
+# Imports
 import pytest
 import torch
 from src.ml.models.mlp.mlp_model import MLP
@@ -14,7 +14,7 @@ ROAD_FEATURES = 4
 WORKING_SPACE = 64
 ROAD_TYPES = 8
 
-"""Create four artificial road segments with predefined features."""
+# Create four artificial road segments with predefined features.
 @pytest.fixture
 def segments():
     # pytest.fixture makes these segments available to tests that include segments as an argument.
@@ -31,7 +31,7 @@ def segments():
         [4.6, 0.2, 0.0, 1.0],
     ])
 
-"""Create an MLP with fixed dimensions and reproducible starting weights."""
+# Create an MLP with fixed dimensions and reproducible starting weights.
 @pytest.fixture
 def model():
     # torch.manual_seed() fixes PyTorch's random seed so the model starts
@@ -42,7 +42,7 @@ def model():
     # and a dropout probability of 0.5.
     return MLP(ROAD_FEATURES, WORKING_SPACE, ROAD_TYPES, dropout = 0.5)
 
-"""Check that the model returns one score per road type for every segment."""
+# Check that the model returns one score per road type for every segment.
 def test_output_shape(segments, model):
     # Pass the four artificial segments through the MLP to calculate their output scores.
     out = model(segments)
@@ -51,7 +51,7 @@ def test_output_shape(segments, model):
     # This is the shape expected by the training and evaluation code.
     assert out.shape == (4, ROAD_TYPES)
 
-"""Check that the MLP outputs raw scores instead of probabilities."""
+# Check that the MLP outputs raw scores instead of probabilities.
 def test_outputs_raw_scores_not_probabilities(segments, model):
     # model.eval() disables dropout so the output is not affected by randomness.
     model.eval()
@@ -76,7 +76,7 @@ def test_outputs_raw_scores_not_probabilities(segments, model):
     # The training code uses cross-entropy loss, which already handles the softmax calculation.
     # Applying softmax inside the MLP would therefore be unnecessary and could affect training.
 
-"""Check that creating models with the same random seed produces identical starting weights."""
+# Check that creating models with the same random seed produces identical starting weights.
 def test_same_seed_gives_same_starting_weights():
     # Create two independent MLPs using the same random seed.
     # Both models should receive exactly the same initial parameter values.
@@ -92,7 +92,7 @@ def test_same_seed_gives_same_starting_weights():
     for first_weights, second_weights in zip(first.parameters(), second.parameters()):
         assert torch.equal(first_weights, second_weights)
 
-"""Check that the model's trainable parameters receive gradients during backpropagation."""
+# Check that the model's trainable parameters receive gradients during backpropagation.
 def test_every_weight_gets_a_gradient(segments, model):
     # Calculate the model's output and combine all scores into one artificial loss.
     # We do not need a real loss function here because we only want to test gradient flow.
@@ -113,7 +113,7 @@ def test_every_weight_gets_a_gradient(segments, model):
         # A positive result confirms that at least one parameter value has a nonzero gradient.
         assert weights.grad.abs().sum() > 0, f"{name} has a gradient of only zeros"
 
-"""Check that the MLP produces identical outputs when evaluated repeatedly."""
+# Check that the MLP produces identical outputs when evaluated repeatedly.
 def test_eval_mode_gives_same_output(segments, model):
     # model.eval() disables dropout, making the model's output deterministic.
     # This is important because validation and test results should not depend on random dropout.
@@ -122,7 +122,7 @@ def test_eval_mode_gives_same_output(segments, model):
     # torch.equal() checks that repeated predictions contain exactly the same values.
     assert torch.equal(model(segments), model(segments))
 
-"""Check that dropout changes the model's output during training."""
+# Check that dropout changes the model's output during training.
 def test_train_mode_uses_dropout(segments, model):
     # model.train() enables training behavior, including dropout.
     # Dropout randomly sets some hidden activations to zero during each forward pass.
@@ -132,7 +132,7 @@ def test_train_mode_uses_dropout(segments, model):
     # This verifies that the model actually applies dropout during training.
     assert not torch.equal(model(segments), model(segments))
 
-"""Check that a dropout probability of zero disables dropout completely."""
+# Check that a dropout probability of zero disables dropout completely.
 def test_dropout_zero_drops_nothing(segments):
     # Create a separate MLP with dropout set to 0.0.
     # This means no hidden activations should be randomly removed.
@@ -144,7 +144,7 @@ def test_dropout_zero_drops_nothing(segments):
     model.train()
     assert torch.equal(model(segments), model(segments))
 
-"""Check that changing a segment's own features changes its predicted scores."""
+# Check that changing a segment's own features changes its predicted scores.
 def test_own_features_change_output(segments, model):
     # Disable dropout so that changes in predictions come from the input features.
     model.eval()
@@ -161,7 +161,7 @@ def test_own_features_change_output(segments, model):
     # The scores for segment 0 should change because its own input features changed.
     assert not torch.equal(before[0], after[0])
 
-"""Check that changing one segment does not affect predictions for other segments."""
+# Check that changing one segment does not affect predictions for other segments.
 def test_other_segments_do_not_change_output(segments, model):
     # The MLP processes each segment independently, unlike GraphSAGE,
     # which uses information from neighboring road segments.
@@ -179,7 +179,7 @@ def test_other_segments_do_not_change_output(segments, model):
     for segment in [0, 2, 3]:
         assert torch.equal(before[segment], after[segment]), f"segment {segment} changed"
 
-"""Check that predictions do not depend on other segments or their ordering."""
+# Check that predictions do not depend on other segments or their ordering.
 def test_scores_do_not_depend_on_other_segments_or_order(segments, model):
     # Disable dropout so that predictions are not influenced by randomness.
     # First, calculate predictions for all four segments together.
