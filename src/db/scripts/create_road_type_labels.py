@@ -31,7 +31,9 @@ async def create_road_type_labels():
 
         # Add the classes that are missing. The database picks the class ids, so we keep a {name: class_id} dict.
         existing = await attributes.get_classes(road_type.attribute_id)
-        class_ids = {road_class.name: road_class.class_id for road_class in existing}
+        class_ids = {}
+        for road_class in existing:
+            class_ids[road_class.name] = road_class.class_id
         for name, category in ROAD_CLASSES.items():
             if name not in class_ids:
                 new_class = await attributes.add_class(road_type.attribute_id, name, category)

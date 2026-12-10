@@ -1,15 +1,13 @@
-# tests/unit/ml/test_label_availability_study.py
-
 """Regression tests for the label availability study without database access or real model training."""
 
-"""Imports"""
 import csv
 import pytest
 import torch
-from src.ml import config, label_availability_study as study_module
+from src.ml import config
+from src.ml.scripts import label_availability_study as study_module
 from src.ml.data.road_graph_builder import ROAD_CLASSES
 
-"""Check that training subsets are stratified, reproducible, nested and restricted to the original training set."""
+# Check that training subsets are stratified, reproducible, nested and restricted to the original training set.
 def test_create_training_subset(monkeypatch):
     monkeypatch.setattr(config, "TRAIN_SHARE", 0.6)
 
@@ -62,7 +60,7 @@ def test_create_training_subset(monkeypatch):
     assert torch.equal(original_train_mask, original_mask)
 
 
-"""Check that invalid proportions of known labels are rejected."""
+# Check that invalid proportions of known labels are rejected.
 @pytest.mark.parametrize("label_share", [-0.1, 0, 0.61])
 def test_create_training_subset_rejects_invalid_share(monkeypatch, label_share):
     monkeypatch.setattr(config, "TRAIN_SHARE", 0.6)
@@ -76,7 +74,7 @@ def test_create_training_subset_rejects_invalid_share(monkeypatch, label_share):
         study_module.create_training_subset(y, train_mask, label_share, 42)
 
 
-"""Check that only available training labels determine the validation subsets."""
+# Check that only available training labels determine the validation subsets.
 def test_create_evaluation_masks():
     # Segment 0 has a known label, segment 1 has a withheld label, and segment 6 has no usable label.
     # Validation segments 2, 3 and 4 are connected to these segments respectively; segment 5 is isolated.
@@ -115,7 +113,7 @@ def test_create_evaluation_masks():
     )
 
 
-"""Check the complete experimental workflow, including empty evaluation subsets and CSV output."""
+# Check the complete experimental workflow, including empty evaluation subsets and CSV output.
 @pytest.mark.parametrize("known_validation_count", [0, 16, 32])
 def test_label_availability_study(known_validation_count, monkeypatch, tmp_path):
     # Use temporary settings and a temporary directory to avoid overwriting real experimental results.

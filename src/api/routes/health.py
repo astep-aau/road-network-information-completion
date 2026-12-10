@@ -30,10 +30,19 @@ async def readiness_probe(db: AsyncSession = Depends(get_session)):
         logger.debug("Readiness probe: checking database connectivity")
         await db.execute(text("SELECT 1"))
         logger.debug("Readiness probe: database connection successful")
-        return {"status": "ready", "service": SERVICE_NAME, "database": "connected"}
+        return {
+            "status": "ready",
+            "service": SERVICE_NAME,
+            "database": "connected"
+        }
     except Exception as e:
         logger.error(f"Readiness probe: database connection failed - {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"status": "not ready", "service": SERVICE_NAME, "database": "disconnected", "error": str(e)},
+            detail={
+                "status": "not ready",
+                "service": SERVICE_NAME,
+                "database": "disconnected",
+                "error": str(e)
+            }
         )

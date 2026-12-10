@@ -148,7 +148,7 @@ def run_ablation(model):
                     # GraphSAGE keeps its group-based training schedule for every feature set.
                     predictions, best_epoch = train_graphsage(
                         feature_graph, train_mask, val_mask, class_weights, labels, seed,
-                        include_neighbour_labels=include_neighbour_labels,
+                        include_neighbour_labels = include_neighbour_labels,
                     )
 
                 # Evaluate the model using only the validation segments.
@@ -156,7 +156,7 @@ def run_ablation(model):
                     graph["y"][val_mask],
                     predictions[val_mask],
                     labels,
-                    class_names=ROAD_CLASSES,
+                    class_names = ROAD_CLASSES,
                 )
 
                 # Collect this seed's validation metrics and selected epoch
@@ -200,12 +200,12 @@ def run_ablation(model):
          model_config.LEARNING_RATE, config.CLASS_WEIGHT_POWER) = original_settings
 
     # Create the results directory if it does not exist.
-    results_file.parent.mkdir(parents=True, exist_ok=True)
+    results_file.parent.mkdir(parents = True, exist_ok = True)
 
     # Open the CSV file in write mode and use the dictionary keys as column names.
     # writeheader() writes the column names; writerows() writes the results of each feature set.
-    with results_file.open("w", newline="", encoding="utf-8") as output:
-        writer = csv.DictWriter(output, fieldnames=experiment_rows[0].keys())
+    with results_file.open("w", newline = "", encoding = "utf-8") as output:
+        writer = csv.DictWriter(output, fieldnames = experiment_rows[0].keys())
         writer.writeheader()
         writer.writerows(experiment_rows)
 

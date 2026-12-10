@@ -28,7 +28,10 @@ class SegmentRepository(BaseRepository):
         """Returns a dict {segment_id: highway tag} for all segments.
         Faster than get_all() because it does not load the geometry."""
         result = await self.session.execute(select(Segment.segment_id, Segment.highway))
-        return dict(result.all())
+        tags = {}
+        for segment_id, highway in result.all():
+            tags[segment_id] = highway
+        return tags
 
     async def get_map_features(self, attribute_id, label_rule_version, run_id=None, bbox=None, only_missing=False,
                                limit=20000):
@@ -74,11 +77,12 @@ class SegmentRepository(BaseRepository):
 
         result = await self.session.execute(query)
         features = []
-        for segment_id, name, geojson, label, *predicted in result.all():
-            properties = {"segment_id": segment_id, "name": name, "label": label}
+        for row in result.all():
+            # row is (segment_id, name, geometry as GeoJSON text, label) and, with run_id, the predicted class
+            properties = {"segment_id": row[0], "name": row[1], "label": row[3]}
             if run_id is not None:
-                properties["predicted"] = predicted[0]
-            features.append({"type": "Feature", "geometry": json.loads(geojson), "properties": properties})
+                properties["predicted"] = row[4]
+            features.append({"type": "Feature", "geometry": json.loads(row[2]), "properties": properties})
         return features
 
 
@@ -156,7 +160,10 @@ class LabelRepository(BaseRepository):
                 SegmentLabel.label_rule_version == label_rule_version,
             )
         )
-        return dict(result.all())
+        labels = {}
+        for segment_id, class_id in result.all():
+            labels[segment_id] = class_id
+        return labels
 
 
 class SplitRepository(BaseRepository):

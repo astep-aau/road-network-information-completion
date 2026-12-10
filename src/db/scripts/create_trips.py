@@ -86,7 +86,10 @@ async def get_taxi_ids(session, dataset):
         text("SELECT DISTINCT taxi_id FROM public.trajectories WHERE dataset = :dataset ORDER BY taxi_id"),
         {"dataset": dataset},
     )
-    return list(result.scalars())
+    taxi_ids = []
+    for row in result.all():
+        taxi_ids.append(row[0])
+    return taxi_ids
 
 
 async def create_trips_for_taxis(session, dataset, taxi_ids, first_trip_id):

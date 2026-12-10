@@ -75,24 +75,28 @@ def compute_raw_features(segment):
     Returns the raw (unscaled) features of a segment: [log(length), curvature, one_way].
     """
     # Length along the road: add up the distances between consecutive points.
-    # zip(points, points[1:]) gives the pairs (point 0, point 1), (point 1, point 2), ...
     # A plain loop instead of sum(), because sum() adds floats slightly differently since Python 3.12 and the
     # features (and so the results) would change.
-    points = segment.points
     length = 0.0
-    for a, b in zip(points, points[1:]):
-        length += haversine(a, b)
-    length = max(length, MIN_LENGTH_M)
+    for k in range(len(segment.points) - 1):
+        length = length + haversine(segment.points[k], segment.points[k + 1])
+
+    if length < MIN_LENGTH_M:
+        length = MIN_LENGTH_M
 
     # Curvature: 0 for a straight road, close to 1 for a road that winds a lot (exactly 1 for a loop)
-    straight_distance = haversine(points[0], points[-1])
+    first_point = segment.points[0]
+    last_point = segment.points[len(segment.points) - 1]
+    straight_distance = haversine(first_point, last_point)
     curvature = 1 - straight_distance / length
 
     # Rounding errors can push curvature slightly outside [0, 1], so curvature is clamped
     curvature = min(max(curvature, 0.0), 1.0)
 
     # One-way: 1 if the road is one-way, otherwise 0. str() also handles True/False from the database.
-    one_way = 1 if str(segment.oneway).lower() in ONEWAY_VALUES else 0
+    one_way = 0
+    if str(segment.oneway).lower() in ONEWAY_VALUES:
+        one_way = 1
 
     return [math.log(length), curvature, one_way]
 
@@ -111,12 +115,12 @@ def mean_and_std(values):
     # Plain loops instead of sum(), so the numbers stay exactly the same (see compute_raw_features)
     total = 0.0
     for v in values:
-        total += v
+        total = total + v
     mean = total / n
 
     squared_diff_sum = 0.0
     for v in values:
-        squared_diff_sum += (v - mean) ** 2
+        squared_diff_sum = squared_diff_sum + (v - mean) ** 2
     std = math.sqrt(squared_diff_sum / n)
 
     # If every value is the same, sigma is 0; use 1 to avoid dividing by zero
@@ -185,9 +189,18 @@ def compute_raw_traffic_features(segment):
     If a value is unknown it is 0 here, and has_traffic tells the model that it is missing.
     """
     log_count = math.log(1 + segment.traversal_count)
-    has_traffic = 1 if segment.traversal_count > 0 else 0
-    known = [0.0 if value is None else value for value in known_traffic_values(segment)]
-    return [log_count, has_traffic] + known
+
+    has_traffic = 0
+    if segment.traversal_count > 0:
+        has_traffic = 1
+
+    features = [log_count, has_traffic]
+    for value in known_traffic_values(segment):
+        if value is None:
+            features.append(0.0)
+        else:
+            features.append(value)
+    return features
 
 
 def fit_traffic_standardizer(train_segments):
@@ -271,6 +284,13 @@ def neighbour_label_shares(edge_index, y, known_mask, num_classes):
     return counts / degree.clamp(min=1).unsqueeze(1)
 
 
+def add_to_junction(segments_at_junction, junction, segment_index):
+    """Adds a segment to the list of segments at a junction, creating the list if it does not exist yet."""
+    if junction not in segments_at_junction:
+        segments_at_junction[junction] = []
+    segments_at_junction[junction].append(segment_index)
+
+
 class RoadGraphBuilder:
     """Turns the list of road segments into the graph the models train on (see __init__ for what it stores).
 
@@ -333,10 +353,10 @@ class RoadGraphBuilder:
             # Add the features
             x.append(compute_raw_features(segment))
 
-            # Remember which junctions the segment touches. setdefault makes the junction's list the first time.
-            segments_at_junction.setdefault(segment.u, []).append(i)
+            # Remember which junctions the segment touches
+            add_to_junction(segments_at_junction, segment.u, i)
             if segment.v != segment.u:
-                segments_at_junction.setdefault(segment.v, []).append(i)
+                add_to_junction(segments_at_junction, segment.v, i)
 
         # Step 2: line graph transformation.
         # Connect every pair of segments that touch the same junction. A set is used so that two segments
@@ -352,7 +372,7 @@ class RoadGraphBuilder:
         # Step 3: add the number of connections (the degree) as a feature
         degree = [0] * num_segments
         for (a, b) in connections:
-            degree[a] += 1
+            degree[a] = degree[a] + 1
 
         for i in range(num_segments):
             x[i].append(degree[i])

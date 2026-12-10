@@ -37,5 +37,8 @@ def road_type_from_tag(highway):
 
     None is for the types we do not predict (e.g. "service") and for segments with more than one tag.
     Those segments stay in the road graph, but the models are not trained or scored on them."""
-    highway = LINK_ROAD_MAPPINGS.get(highway, highway)
-    return highway if highway in ROAD_CLASSES else None
+    if highway in LINK_ROAD_MAPPINGS:
+        highway = LINK_ROAD_MAPPINGS[highway]
+    if highway in ROAD_CLASSES:
+        return highway
+    return None

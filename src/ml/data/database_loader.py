@@ -80,8 +80,11 @@ async def read_traffic():
         result = await session.execute(SELECT_TRAFFIC, {"max_acceleration": MAX_ACCELERATION, "slow_speed": SLOW_SPEED})
         rows = result.all()
 
-    # row[0] is the segment_id, the rest are the numbers
-    return {row[0]: list(row[1:]) for row in rows}
+    traffic = {}
+    for row in rows:
+        segment_id = row[0]
+        traffic[segment_id] = list(row[1:])
+    return traffic
 
 
 async def read_edges():

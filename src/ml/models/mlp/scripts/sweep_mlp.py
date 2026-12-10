@@ -57,7 +57,7 @@ def load_results(settings, configurations):
     completed_configurations = set()
 
     # DictReader reads each CSV row as a dictionary using the column names.
-    with RESULTS_FILE.open(newline="", encoding="utf-8") as source:
+    with RESULTS_FILE.open(newline = "", encoding = "utf-8") as source:
         reader = csv.DictReader(source)
         if reader.fieldnames != list(RESULT_COLUMNS):
             raise ValueError(f"Cannot resume {RESULTS_FILE}: unexpected CSV columns.")
@@ -106,18 +106,18 @@ def save_results(experiment_rows):
     # Sort the completed configurations so the best result appears first.
     sorted_rows = sorted(
         experiment_rows,
-        key=lambda row: row["macro_f1_mean"],
-        reverse=True,
+        key = lambda row: row["macro_f1_mean"],
+        reverse = True,
     )
 
     # Create the results directory if it does not exist.
-    RESULTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    RESULTS_FILE.parent.mkdir(parents = True, exist_ok = True)
 
     # Write to a temporary file before replacing the previous results.
     # If writing is interrupted, the previous completed CSV is still available.
     temporary_file = RESULTS_FILE.with_suffix(".tmp")
-    with temporary_file.open("w", newline="", encoding="utf-8") as output:
-        writer = csv.DictWriter(output, fieldnames=RESULT_COLUMNS)
+    with temporary_file.open("w", newline = "", encoding = "utf-8") as output:
+        writer = csv.DictWriter(output, fieldnames = RESULT_COLUMNS)
         writer.writeheader()
         writer.writerows(sorted_rows)
 
@@ -197,16 +197,15 @@ def main():
     print(f"Total training runs: {len(configurations) * len(config.MODEL_SEEDS)}")
 
     print(f"Completed configurations: {len(completed_configurations)}/{len(configurations)}")
-    remaining = len(configurations) - len(completed_configurations)
-    print(f"Remaining training runs: {remaining * len(config.MODEL_SEEDS)}")
+    print(f"Remaining training runs: {(len(configurations) - len(completed_configurations)) * len(config.MODEL_SEEDS)}")
 
     # Run the experiments while ensuring that temporary configuration changes
     # are restored afterward, even if an experiment fails.
     try:
         # enumerate() provides both the configuration and its position in the list.
-        # start=1 makes the numbering begin at 1 instead of 0.
+        # start = 1 makes the numbering begin at 1 instead of 0.
         # Example: (1, (128, 0.0, 0.005, 0.0)), (2, (128, 0.0, 0.005, 0.5)), and so on.
-        for number, values in enumerate(configurations, start=1):
+        for number, values in enumerate(configurations, start = 1):
 
             # Create a readable description of the current configuration.
             # Example: [2/81] WORKING_SPACE=128, DROPOUT=0.0, LEARNING_RATE=0.005, CLASS_WEIGHT_POWER=0.5
@@ -254,7 +253,7 @@ def main():
                     graph["y"][val_mask],
                     predictions[val_mask],
                     labels,
-                    class_names=ROAD_CLASSES,
+                    class_names = ROAD_CLASSES,
                 )
 
                 # Collect this seed's evaluation metrics and selected epoch

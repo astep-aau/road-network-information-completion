@@ -150,7 +150,8 @@ def train_mlp(graph, train_mask, val_mask, class_weights, labels, seed, history=
 
         # Keep a copy of the weights whenever validation macro-F1 is the best so far. deepcopy makes a real copy:
         # state_dict() only points to the live weights, which keep changing as training goes on.
-        if val_f1 > best_f1:
+        new_best = val_f1 > best_f1
+        if new_best:
             best_f1 = val_f1
             best_epoch = epoch + 1
             best_state = copy.deepcopy(model.state_dict())
