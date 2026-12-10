@@ -7,14 +7,15 @@ import numpy as np
 import torch
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_recall_fscore_support
 
-# The coarse road categories used for grouped evaluation (report Table 13), following the OSM road hierarchy.
-# Link types are not listed: they are merged into their parent type when the labels are made (src/db/create_road_type_labels.py).
+from src.db.road_type_labels import ROAD_CLASSES
+
+# The coarse road categories used for grouped evaluation (report Table 13), following the OSM road hierarchy, e.g.
+# {"highways": ["motorway", "trunk"], ...}. Made from the categories in src/db/road_type_labels.py.
+# Link types are not listed: they are merged into their parent type when the labels are made.
 # Road types that are in no category are left out of grouped evaluation.
-ROAD_GROUPS = {
-    "highways": ["motorway", "trunk"],
-    "main_roads": ["primary", "secondary", "tertiary", "unclassified"],
-    "minor_roads": [ "residential", "living_street"],
-}
+ROAD_GROUPS = {}
+for road_type, category in ROAD_CLASSES.items():
+    ROAD_GROUPS.setdefault(category, []).append(road_type)
 
 
 def labels_in_data(y, mask):

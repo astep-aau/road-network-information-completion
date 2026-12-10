@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.create_road_type_labels import LABEL_RULE_VERSION
+from src.db.road_type_labels import LABEL_RULE_VERSION
 from src.db.engine import get_session
 from src.db.repositories import AttributeRepository, SegmentRepository
 

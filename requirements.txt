@@ -1,9 +1,19 @@
-# API requirements (installed in the Docker image)
-FastAPI==0.162.0
+# Packages for the API and the database code (src/api and src/db). This is the only requirements file the Docker
+# image installs. requirements-dev.txt and requirements-ml.txt include this file and add their own packages.
+
+# The web framework the API is built with
+fastapi==0.162.0
+# Runs the API (the Dockerfile and `uvicorn src.api.main:app`). [standard] adds faster networking libraries.
 uvicorn[standard]==0.54.0
+# Talks to the database through Python classes (src/db/models). [asyncio] is needed because our database code is async.
 sqlalchemy[asyncio]==2.1.6
+# The Postgres driver SQLAlchemy uses (the postgresql+asyncpg:// in DATABASE_URL)
 asyncpg==0.32.0
+# PostGIS geometry columns: the road segments are lines on a map (src/db/models/network.py)
 geoalchemy2==0.21.0
+# Checks and converts the data the API sends back (src/api/schemas.py)
 pydantic==2.14.1
+# Reads the settings from environment variables or .env (src/db/config.py)
 pydantic-settings==2.16.2
+# Reads .env files: used by pydantic-settings and by tests/integration/conftest.py
 python-dotenv==1.2.4

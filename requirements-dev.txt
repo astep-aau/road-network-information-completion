@@ -1,7 +1,16 @@
-# Test requirements (local and CI only, not installed in the API image)
+# Packages for running the tests, locally and in CI. Not in the Docker image: the server never runs tests.
+# For the tests in tests/unit/ml, install requirements-ml.txt as well (see the root README).
+
+# The tests import the API and db code, so they need its packages too
 -r requirements.txt
+
 pytest==9.2.0
+# Coverage report on every run (set in pyproject.toml)
 pytest-cov==7.1.0
-pytest_asyncio==1.4.1
+# Runs the async tests (most of the db and api code is async)
+pytest-asyncio==1.4.1
+# Calls the API in the tests like a browser would, without starting a server
 httpx==0.28.1
+# SQLite driver. CI runs the unit tests with DATABASE_URL=sqlite+aiosqlite:///:memory:, because the code creates the
+# database engine when it is imported and that needs a DATABASE_URL. The unit tests never really connect to it.
 aiosqlite==0.22.1

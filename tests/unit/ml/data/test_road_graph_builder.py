@@ -275,7 +275,7 @@ def test_standardize_features_twice_gives_the_same_result(segments):
     assert torch.equal(once, builder.x)
 
 
-# Which road types become which label is decided in the database (src/db/create_road_type_labels.py,
+# Which road types become which label is decided in the database (src/db/road_type_labels.py,
 # tested in tests/unit/db). The graph builder only turns the label name into a number.
 
 @pytest.mark.parametrize("road_type", ROAD_CLASSES)

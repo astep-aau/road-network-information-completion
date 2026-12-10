@@ -27,10 +27,10 @@ The API uses the same repositories to read the data.
 
 - **Async FastAPI** - High-performance async API with SQLAlchemy 2.0
 - **PostgreSQL** - Production database with connection pooling
-- **Testing** - Endpoint tests against a real Postgres database (rolled back after each test)
+- **Testing** - Unit tests with a fake database session, and endpoint tests against a real Postgres database (rolled back after each test)
 - **CORS** - Any front end can call the API from the browser (GET only)
 - **Health Checks** - Kubernetes liveness/readiness probes with DB validation
-- **Logging** - Structured logging for all operations
+- **Logging** - Debug logs locally, info logs on the cluster (set with `ENV`)
 - **CI/CD** - Automated testing, building, and deployment via GitHub Actions
 - **Kubernetes Deployment** - Production-ready manifests with resource limits
 
@@ -51,73 +51,19 @@ There is no separate service layer, because the repositories already do the data
 
 ## Local Development
 
-### Prerequisites
+Set up the project first with the [root README](../../README.md#getting-started): Python, the packages, the
+database and `.env`. Then:
 
-- Python 3.13+
-- PostgreSQL 14+
-- Git
+```bash
+uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
+```
 
-### Setup
+- API: http://localhost:8000
+- Interactive docs: http://localhost:8000/docs
+- OpenAPI schema: http://localhost:8000/openapi.json
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/JacobCLarsen/road-network-information-completion.git
-   cd road-network-information-completion
-   ```
-
-2. **Create virtual environment**
-   ```bash
-   python -m venv venv
-
-   # Windows
-   .\venv\Scripts\Activate
-
-   # Linux/Mac
-   source venv/bin/activate
-   ```
-
-3. **Install dependencies**
-   ```bash
-   pip install -r requirements-dev.txt
-   ```
-   This installs the API and the test tools. The Docker image only installs `requirements.txt`.
-
-4. **Start the database**
-
-   The database (PostGIS) and its migrations live in the [astep-aau/data](https://github.com/astep-aau/data) repo.
-   Clone it next to this repo and start it with Docker:
-   ```bash
-   cd ../data
-   cp .env.example .env
-   docker compose up -d --build        # database + migrations + dataset import
-   ```
-
-5. **Configure environment**
-
-   ```bash
-   cp .env.example .env
-   ```
-
-   The defaults in `.env.example` point at the local Docker database:
-   ```
-   DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/data
-   ```
-
-   To use the server database from your machine instead, forward it to a local port and point
-   `DATABASE_URL` at that port (needs cluster access):
-   ```bash
-   kubectl port-forward svc/dataset-postgres -n main 5433:5432
-   ```
-
-6. **Run the application**
-   ```bash
-   uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
-   ```
-
-7. **Access the API**
-   - API: http://localhost:8000
-   - Interactive docs: http://localhost:8000/docs
-   - OpenAPI schema: http://localhost:8000/openapi.json
+To use the server database instead of the local one, see
+[the root README](../../README.md#using-the-server-database-from-your-machine).
 
 ## API Documentation
 
@@ -150,7 +96,7 @@ For detailed API documentation, run the server and visit `/docs`.
 
 ## Database Schema
 
-The database schema is owned by the migrations in the astep-aau/data repo; the API never creates
+The database schema is owned by the migrations in the [astep-aau/Database](https://github.com/astep-aau/Database) repo; the API never creates
 tables. The models and repositories for it are in [src/db](../db/README.md).
 
 ## Testing
@@ -158,16 +104,12 @@ tables. The models and repositories for it are in [src/db](../db/README.md).
 ### Running Tests
 
 ```bash
-# All API tests
-pytest tests/unit/api tests/integration/api -v
-
-# With coverage
-pytest tests/unit/api tests/integration/api --cov=src/api --cov-report=html
+pytest tests/unit/api tests/integration/api      # all API tests, with a coverage report
 ```
 
 ### Test Structure
 
-- `tests/unit/api/test_health_routes.py` - works without Postgres
+- `tests/unit/api/` - every route and `main.py`, with a fake database session, so no Postgres is needed
 - `tests/integration/api/test_map_routes.py`, `test_run_routes.py` - need `TEST_DATABASE_URL` (skipped without it).
   They use the rolled back session from `tests/integration/conftest.py`, so they do not change your database.
 
@@ -197,25 +139,46 @@ The project uses GitHub Actions for automated deployment:
 **Resources:**
 - CPU: 300m request / 600m limit
 - Memory: 512Mi request / 1Gi limit
-- Replicas: 1 (Recreate strategy for zero-downtime with quota constraints)
+- Replicas: 1, Recreate strategy: the old pod stops before the new one starts, so the namespace quota is
+  never exceeded (the API is down for a moment on every deploy)
 
 **Manifests:**
 - `k8s/deployment.yaml` - Main deployment configuration
 - `k8s/service.yaml` - ClusterIP service (port 80 → 8000)
-- `k8s/secret.yaml` - Database credentials
+- `k8s/secret.yaml` - Database credentials (git-ignored, copy it from `k8s/secret.example.yaml`)
 
 **Access:**
 - Within cluster: `http://road-network-information-completion-service`
 - Other namespaces: `http://road-network-information-completion-service.cs-25-sw-5-06`
 
+### Setting DATABASE_URL on the server
+
+The API on the server reads `DATABASE_URL` from the Kubernetes secret `db-secret`. It is not pushed
+with the code, you create it once with kubectl (and again only if the password changes):
+
+```bash
+kubectl create secret generic db-secret -n cs-25-sw-5-06 \
+  --from-literal=DATABASE_URL='postgresql+asyncpg://USER:PASSWORD@dataset-postgres.main.svc.cluster.local:5432/data'
+```
+
+If it already exists, delete it first with `kubectl delete secret db-secret -n cs-25-sw-5-06`. Then
+restart the API so it reads the new value:
+
+```bash
+kubectl rollout restart deployment/road-network-information-completion -n cs-25-sw-5-06
+```
+
+You can also copy `k8s/secret.example.yaml` to `k8s/secret.yaml` (git-ignored), fill it in and run
+`kubectl apply -f k8s/secret.yaml`.
+
 ### Manual Deployment
 
 ```bash
 # Build Docker image
-docker build -t ghcr.io/jacobclarsen/road-network-information-completion:latest .
+docker build -t ghcr.io/astep-aau/road-network-information-completion:latest .
 
 # Push to registry
-docker push ghcr.io/jacobclarsen/road-network-information-completion:latest
+docker push ghcr.io/astep-aau/road-network-information-completion:latest
 
 # Deploy to Kubernetes (requires kubeconfig)
 kubectl apply -f k8s/deployment.yaml -n cs-25-sw-5-06

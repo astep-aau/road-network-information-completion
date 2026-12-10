@@ -1,39 +1,39 @@
-# Data (datasets are not committed)
+# Files Git never tracks: large data, generated output, local settings and secrets.
+# Files that only matter to you (not the whole group) go in .git/info/exclude instead.
+
+# An old local copy of the dataset (several GB). The code no longer reads it: everything comes from the database,
+# which the astep-aau/Database repo fills. Kept here so a leftover copy is never committed by accident.
 /data/
 
-# Training outputs: model checkpoints, results and logs
+# Training outputs: results, logs and model checkpoints. They can be made again by running the scripts.
 /artifacts/
+# Model files saved outside artifacts/ by accident are large, so keep them out everywhere.
 *.pth
 
-# python
+# Python caches, rebuilt by Python itself
 __pycache__
 
-# env
+# Virtual environments. Several common names, so nobody's local packages get committed by accident.
 venv
 .venv
 env
 myvenv
 myenv
 
-# Coverage files
+# Test output (pytest prints the coverage report in the terminal, these are its data files)
 .coverage
 .coverage.*
-htmlcov/
 .pytest_cache/
 
-# vscode
+# Editor settings: personal ones stay out, but the shared VS Code settings (settings.json) are committed
 .vscode/*
 !.vscode/settings.json
-
-# .idea
 .idea
-# env
+
+# Local settings and secrets. Each person has their own .env (copied from .env.example), and the kubeconfig and
+# the Kubernetes secret contain passwords.
 .env
-
-# Kube config
 kubeconfig.yaml
-
-# Kubernetes secrets (contains passwords)
 k8s/secret.yaml
 
 # macOS Finder metadata

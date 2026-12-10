@@ -4,11 +4,13 @@ import math
 import torch
 import torch.nn.functional as F
 
+from src.db import road_type_labels
+
 # The road types we want to predict. A segment's label is the position of its road type in this list.
-# The labels themselves come from the database (made by src/db/create_road_type_labels.py), where link
-# roads are already merged into their parent type, e.g. "primary_link" -> "primary".
-ROAD_CLASSES = ["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified",
-                "residential", "living_street"]
+# The list itself is in src/db/road_type_labels.py. The labels come from the database (made by
+# src/db/scripts/create_road_type_labels.py), where link roads are already merged into their parent type,
+# e.g. "primary_link" -> "primary".
+ROAD_CLASSES = list(road_type_labels.ROAD_CLASSES)
 
 # Values of the oneway tag that mean the road is one-way
 ONEWAY_VALUES = ["yes", "true", "1", "-1"]
