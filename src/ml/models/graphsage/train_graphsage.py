@@ -1,12 +1,11 @@
-# src/ml/models/graphsage/train_graphsage.py
-
 # Prepares the data and trains GraphSAGE. Used by dev_run_graphsage.py (scored on the validation set during
 # development) and final_testrun_graphsage.py (scored on the test set once, at the end).
 
-"""Imports"""
 import copy
+
 import torch
 import torch.nn.functional as F
+
 from src.ml import config
 from src.ml.class_weights import compute_class_weights
 from src.ml.data.database_loader import load_segments
@@ -17,10 +16,12 @@ from src.ml.evaluation import evaluate, labels_in_data
 from src.ml.models.graphsage import graphsage_config as sage_config
 from src.ml.models.graphsage.graphsage_model import GraphSAGE
 
+
 def prepare_data():
-    # Everything that is the same for every training run: the graph, the split, the standardised features, the class
-    # weights and the road types that occur. Done once, then reused for every seed.
-    # Returns graph, train_mask, val_mask, test_mask, class_weights, labels.
+    """Everything that is the same for every training run: the graph, the split, the standardised features, the class
+    weights and the road types that occur. Done once, then reused for every seed.
+    Returns graph, train_mask, val_mask, test_mask, class_weights, labels.
+    """
 
     # Load the Beijing road network and the labels from the database, and build the line graph
     # (one vertex per road segment)
@@ -49,18 +50,21 @@ def prepare_data():
 
     # The neighbour label columns are not added here: train_graphsage() makes them itself, with group hiding
 
-    # Weights for the loss, so mistakes on rare road types cost more than mistakes on common ones. Without them the
-    # model mostly learns residential, which is about half of the segments. Counted from the training segments only.
+    # Weights for the loss, so mistakes on rare road types can cost more than mistakes on common ones. Counted from
+    # the training segments only. How strong they are is CLASS_WEIGHT_POWER in src/ml/config.py (0 = every weight 1).
     class_weights = compute_class_weights(graph["y"][train_mask], len(ROAD_CLASSES), config.CLASS_WEIGHT_POWER)
 
-    # The road types that occur in the data. Macro-F1 is averaged over these, so road types without any segments do not pull it down.
+    # The road types that occur in the data. Macro-F1 is averaged over these, so road types without any segments do
+    # not pull it down.
     labels = labels_in_data(graph["y"], graph["mask"])
 
     return graph, train_mask, val_mask, test_mask, class_weights, labels
 
+
 def saved_settings():
-    # The settings saved with every GraphSAGE run in the database (model_run.hyperparameters), so a run can be
-    # trained again with the same settings
+    """The settings saved with every GraphSAGE run in the database (model_run.hyperparameters), so a run can be
+    trained again with the same settings
+    """
     return {
         "epochs": config.EPOCHS,
         "hidden": sage_config.WORKING_SPACE,
@@ -72,13 +76,18 @@ def saved_settings():
         "class_weight_power": config.CLASS_WEIGHT_POWER,
     }
 
-def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, history = None, *, include_neighbour_labels = True):
-    # Trains one GraphSAGE model with the given seed and returns its predictions for every segment, from the epoch with
-    # the best validation macro-F1. Returns predictions, best_epoch.
-    # The test set is not passed in, so it can never influence training or the choice of epoch.
-    # If history is a list, one row per epoch is added to it: {"epoch", "train_loss", "val_macro_f1"}. The run scripts
-    # save it in the database as the training curve. val_macro_f1 is None for the epochs that were not validated.
-    # include_neighbour_labels controls whether the neighbour label columns are added to the normal features.
+
+# The * means include_neighbour_labels can only be given by name: train_graphsage(..., include_neighbour_labels=False)
+def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, history=None, *,
+                    include_neighbour_labels=True):
+    """Trains one GraphSAGE model with the given seed and returns its predictions for every segment, from the epoch with
+    the best validation macro-F1. Returns predictions, best_epoch.
+    The test set is not passed in, so it can never influence training or the choice of epoch.
+    If history is a list, one row per epoch is added to it: {"epoch", "train_loss", "val_macro_f1"}. The run scripts
+    save it in the database as the training curve. val_macro_f1 is None for the epochs that were not validated.
+    include_neighbour_labels controls whether the neighbour label columns are added to the normal features
+    (the ablation study turns it off to see how much they help).
+    """
 
     # The second layer outputs one class score for each road type, read from the class list so they stay in sync.
     road_types = len(ROAD_CLASSES)
@@ -128,7 +137,9 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
 
     # Show what is being trained and with which settings
     print(f"Training GraphSAGE with seed {seed} on {describe_device(device)}")
-    print(f"GraphSAGE with {road_features} features, {sage_config.WORKING_SPACE} hidden units, dropout {sage_config.DROPOUT}, learning rate {sage_config.LEARNING_RATE}, weight decay {sage_config.WEIGHT_DECAY}, {sage_config.GROUPS} groups")
+    print(f"GraphSAGE with {road_features} features, {sage_config.WORKING_SPACE} hidden units, "
+          f"dropout {sage_config.DROPOUT}, learning rate {sage_config.LEARNING_RATE}, "
+          f"weight decay {sage_config.WEIGHT_DECAY}, {sage_config.GROUPS} groups")
 
     # The best validation macro-F1 so far, the epoch it came from and a copy of the model's weights at that epoch.
     # best_f1 starts at -1, so the first epoch (with a score of 0 or more) is always saved.
@@ -166,15 +177,15 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
 
             # Forward: one row of scores per segment, one score per road type
             out = model(x, graph["edge_index"])
-            # Loss: how wrong the scores are, measured on the current training group only (validation and test labels are never
-            # used for learning). Cross-entropy is low when the correct road type gets a high score compared to the
-            # others. The class weights make mistakes on rare road types count more.
+            # Loss: how wrong the scores are, measured on the current training group only (validation and test labels
+            # are never used for learning). Cross-entropy is low when the correct road type gets a high score compared
+            # to the others. The class weights can make mistakes on rare road types count more.
             loss = F.cross_entropy(out[group], graph["y"][group], weight=class_weights)
             # Backward: work out for every weight which direction lowers the loss (the gradients)
             loss.backward()
             # Step: move every weight a little in that direction
             optimizer.step()
-            loss_sum = loss_sum + loss.item()
+            loss_sum += loss.item()
 
         # The average loss over the groups, only for printing
         loss = loss_sum / len(groups)
@@ -207,7 +218,8 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
         if history is not None:
             history.append({"epoch": epoch + 1, "train_loss": loss, "val_macro_f1": val_f1})
 
-        print(f"Epoch {epoch + 1}: training loss {loss:.4f}, validation macro-F1 {val_f1:.4f}{' (best so far)' if new_best else ''}")
+        best_note = " (best so far)" if new_best else ""
+        print(f"Epoch {epoch + 1}: training loss {loss:.4f}, validation macro-F1 {val_f1:.4f}{best_note}")
         print(f"Best epoch so far: {best_epoch} (validation macro-F1 {best_f1:.4f})")
 
     # Go back to the weights from the best epoch, so the predictions come from the best model and not the last one

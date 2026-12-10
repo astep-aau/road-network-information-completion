@@ -1,12 +1,11 @@
-# src/ml/models/mlp/train_mlp.py
-
 # Prepares the data and trains the MLP. Used by dev_run_mlp.py (scored on the validation set during development) and
 # final_testrun_mlp.py (scored on the test set once, at the end).
 
-"""Imports"""
 import copy
+
 import torch
 import torch.nn.functional as F
+
 from src.ml import config
 from src.ml.class_weights import compute_class_weights
 from src.ml.data.database_loader import load_segments
@@ -17,13 +16,15 @@ from src.ml.evaluation import evaluate, labels_in_data
 from src.ml.models.mlp import mlp_config
 from src.ml.models.mlp.mlp_model import MLP
 
+
 def prepare_data():
-    # Everything that is the same for every training run: the graph, the split, the standardised features, the class
-    # weights and the road types that occur. Done once, then reused for every seed.
-    # Returns graph, train_mask, val_mask, test_mask, class_weights, labels.
-    #
-    # The MLP does not use the connections between segments, but the graph builder is still used, so the MLP gets
-    # exactly the same features, labels and split as GraphSAGE and the other models.
+    """Everything that is the same for every training run: the graph, the split, the standardised features, the class
+    weights and the road types that occur. Done once, then reused for every seed.
+    Returns graph, train_mask, val_mask, test_mask, class_weights, labels.
+
+    The MLP does not use the connections between segments, but the graph builder is still used, so the MLP gets
+    exactly the same features, labels and split as GraphSAGE and the other models.
+    """
 
     # Load the Beijing road network and the labels from the database, and build the line graph
     # (one vertex per road segment)
@@ -54,18 +55,22 @@ def prepare_data():
     print(f"Road segments with traffic information: {sum(segment.traversal_count > 0 for segment in segments)}")
     print(f"All feature values are finite: {torch.isfinite(graph['x']).all().item()}")
 
-    # Weights for the loss, so mistakes on rare road types cost more than mistakes on common ones. Counted from the
-    # training segments only. The same shared function as GraphSAGE, so both are trained with the same weights.
+    # Weights for the loss, so mistakes on rare road types can cost more than mistakes on common ones. Counted from
+    # the training segments only. How strong they are is CLASS_WEIGHT_POWER in src/ml/config.py (0 = every weight 1).
+    # The same shared function as GraphSAGE, so both are trained with the same weights.
     class_weights = compute_class_weights(graph["y"][train_mask], len(ROAD_CLASSES), config.CLASS_WEIGHT_POWER)
 
-    # The road types that occur in the data. Macro-F1 is averaged over these, so road types without any segments do not pull it down.
+    # The road types that occur in the data. Macro-F1 is averaged over these, so road types without any segments do
+    # not pull it down.
     labels = labels_in_data(graph["y"], graph["mask"])
 
     return graph, train_mask, val_mask, test_mask, class_weights, labels
 
+
 def saved_settings():
-    # The settings saved with every MLP run in the database (model_run.hyperparameters), so a run can be trained again
-    # with the same settings
+    """The settings saved with every MLP run in the database (model_run.hyperparameters), so a run can be trained again
+    with the same settings
+    """
     return {
         "epochs": config.EPOCHS,
         "hidden": mlp_config.WORKING_SPACE,
@@ -74,12 +79,14 @@ def saved_settings():
         "class_weight_power": config.CLASS_WEIGHT_POWER,
     }
 
+
 def train_mlp(graph, train_mask, val_mask, class_weights, labels, seed, history=None):
-    # Trains one MLP with the given seed and returns its predictions for every segment, from the epoch with the best
-    # validation macro-F1. Returns predictions, best_epoch.
-    # The test set is not passed in, so it can never influence training or the choice of epoch.
-    # If history is a list, one row per epoch is added to it: {"epoch", "train_loss", "val_macro_f1"}. The run scripts
-    # save it in the database as the training curve.
+    """Trains one MLP with the given seed and returns its predictions for every segment, from the epoch with the best
+    validation macro-F1. Returns predictions, best_epoch.
+    The test set is not passed in, so it can never influence training or the choice of epoch.
+    If history is a list, one row per epoch is added to it: {"epoch", "train_loss", "val_macro_f1"}. The run scripts
+    save it in the database as the training curve.
+    """
 
     # Train on the GPU if there is one, otherwise on the CPU (see src/ml/device.py). The model and every tensor it
     # touches must be on the same device, so the graph, the masks and the class weights are moved there too.
@@ -105,7 +112,8 @@ def train_mlp(graph, train_mask, val_mask, class_weights, labels, seed, history=
 
     # Show what is being trained and with which settings
     print(f"Training MLP with seed {seed} on {describe_device(device)}")
-    print(f"MLP with {road_features} features, {mlp_config.WORKING_SPACE} hidden units, dropout {mlp_config.DROPOUT}, learning rate {mlp_config.LEARNING_RATE}")
+    print(f"MLP with {road_features} features, {mlp_config.WORKING_SPACE} hidden units, dropout {mlp_config.DROPOUT}, "
+          f"learning rate {mlp_config.LEARNING_RATE}")
 
     # The best validation macro-F1 so far, the epoch it came from and a copy of the model's weights at that epoch.
     # best_f1 starts at -1, so the first epoch (with a score of 0 or more) is always saved.
@@ -142,8 +150,7 @@ def train_mlp(graph, train_mask, val_mask, class_weights, labels, seed, history=
 
         # Keep a copy of the weights whenever validation macro-F1 is the best so far. deepcopy makes a real copy:
         # state_dict() only points to the live weights, which keep changing as training goes on.
-        new_best = val_f1 > best_f1
-        if new_best:
+        if val_f1 > best_f1:
             best_f1 = val_f1
             best_epoch = epoch + 1
             best_state = copy.deepcopy(model.state_dict())
@@ -151,13 +158,12 @@ def train_mlp(graph, train_mask, val_mask, class_weights, labels, seed, history=
         if history is not None:
             history.append({"epoch": epoch + 1, "train_loss": loss.item(), "val_macro_f1": val_f1})
 
-        # Report training progress every 25 epochs, including the first and final epochs.
+        # Print the progress every 25 epochs (and the first and last), so the output stays short. This only changes
+        # the printing: validation macro-F1 is still computed after every epoch, and the best epoch is picked from
+        # all of them.
         if epoch == 0 or (epoch + 1) % 25 == 0 or epoch + 1 == config.EPOCHS:
             print(f"Epoch {epoch + 1}/{config.EPOCHS}: training loss {loss.item():.4f}, validation macro-F1 {val_f1:.4f}")
             print(f"Best epoch so far: {best_epoch} (validation macro-F1 {best_f1:.4f})")
-        # NOTE: 
-        # We are only changing how frequently progress is printed. The validation macro-F1 is still calculated after every epoch, 
-        # and the best model is still selected from all epochs.
 
     # Go back to the weights from the best epoch, so the predictions come from the best model and not the last one
     model.load_state_dict(best_state)

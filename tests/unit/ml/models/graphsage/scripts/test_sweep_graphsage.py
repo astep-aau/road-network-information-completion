@@ -43,11 +43,6 @@ def current_settings():
     return {name: getattr(sweep_module._settings_module(name), name) for name in sweep_module.SWEEP}
 
 
-# Checks the score format: mean only when there is no standard deviation (one seed), otherwise mean ± std
-def test_format_score_with_and_without_standard_deviation():
-    assert sweep_module._format_score({"mean": 0.5, "std": None}) == "0.5000"
-    assert sweep_module._format_score({"mean": 0.5, "std": 0.0125}) == "0.5000 ± 0.0125"
-
 
 # Runs the whole sweep with a stand-in for training that only predicts the validation set correctly when
 # CLASS_WEIGHT_POWER is 0. Checks that the sweep:

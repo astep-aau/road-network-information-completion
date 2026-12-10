@@ -25,7 +25,7 @@ python -m src.db.scripts.check_connection
 ```
 
 When the API starts it checks that the database has run the migration in `EXPECTED_MIGRATION`
-(`config.py`). When the data repo gets new migrations, update the models and that line.
+(`config.py`). When our code starts using tables or columns from a newer migration, update the models and that line.
 
 ## Labels
 
@@ -66,12 +66,13 @@ The ML code reads the map from the `segment` view, which needs `attribute_predic
 
 ## How to use it
 
-The repositories never commit. `session_scope()` commits at the end of the with-block, and if an
+The repositories never commit. `session_scope()` commits at the end of the `async with` block, and if an
 error happens it rolls everything back, so a training run is saved completely or not at all.
 
 ```python
 import asyncio
 from src.db.engine import session_scope
+from src.db.road_type_labels import LABEL_RULE_VERSION
 from src.db.models import MetricLevel, Partition
 from src.db.repositories import AttributeRepository, MetricRepository, ModelRunRepository, PredictionRepository
 
@@ -79,7 +80,7 @@ async def save_results(split_id, feature_set_id, scores, segment_ids, prediction
     async with session_scope() as session:
         attribute = await AttributeRepository(session).get_by_name("road_type")
         run = await ModelRunRepository(session).start_run(
-            attribute_id=attribute.attribute_id, label_rule_version=1, split_id=split_id,
+            attribute_id=attribute.attribute_id, label_rule_version=LABEL_RULE_VERSION, split_id=split_id,
             feature_set_id=feature_set_id, architecture="graphsage", seed=0, hyperparameters={"lr": 0.01},
         )
         await MetricRepository(session).save_metrics(run.run_id, Partition.TEST, MetricLevel.FINE, scores)
@@ -98,7 +99,7 @@ All repositories have the basic CRUD functions: `get(id)`, `get_all(**filters)`,
 
 | Repository | Functions |
 |---|---|
-| `SegmentRepository` | `get_highway_tags`, `get_map_features` (read only, `get_all()` gives all segments) |
+| `SegmentRepository` | `get_highway_tags`, `get_map_features` (read only, the segment table is a view) |
 | `AttributeRepository` | `get_by_name`, `get_classes`, `add_class` |
 | `LabelRepository` | `get_labels`, `save_labels`, `get_or_create_rule` |
 | `SplitRepository` | `create_split`, `get_partitions` |

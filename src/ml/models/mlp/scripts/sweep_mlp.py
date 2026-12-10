@@ -1,15 +1,17 @@
-# src/ml/models/mlp/scripts/sweep_mlp.py
+"""Compare MLP hyperparameters using validation results across multiple model seeds.
 
-"""Compare MLP hyperparameters using validation results across multiple model seeds."""
+Run it from the repo root: python -m src.ml.models.mlp.scripts.sweep_mlp
+If it is stopped, run it again: configurations already in RESULTS_FILE are skipped.
+"""
 
-"""Imports"""
 import csv
 import itertools
 from pathlib import Path
+
 from src.ml import config
 from src.ml.class_weights import compute_class_weights
 from src.ml.data.road_graph_builder import ROAD_CLASSES
-from src.ml.evaluation import evaluate, summarize_runs
+from src.ml.evaluation import evaluate, format_mean_std, summarize_runs
 from src.ml.models.mlp import mlp_config
 from src.ml.models.mlp.train_mlp import prepare_data, train_mlp
 
@@ -33,8 +35,9 @@ RESULT_COLUMNS = (
     "best_epochs",
 )
 
-"""Identify a configuration by its four hyperparameter values."""
+
 def configuration_key(row):
+    """Identify a configuration by its four hyperparameter values."""
     # CSV values are strings, so convert them to the same types as the sweep values.
     return (
         int(row["working_space"]),
@@ -43,8 +46,9 @@ def configuration_key(row):
         float(row["class_weight_power"]),
     )
 
-"""Load completed configurations from a previous execution of the sweep."""
+
 def load_results(settings, configurations):
+    """Load completed configurations from a previous execution of the sweep."""
     # If the CSV does not exist, start with an empty list of results.
     if not RESULTS_FILE.exists():
         return []
@@ -53,7 +57,7 @@ def load_results(settings, configurations):
     completed_configurations = set()
 
     # DictReader reads each CSV row as a dictionary using the column names.
-    with RESULTS_FILE.open(newline = "", encoding = "utf-8") as source:
+    with RESULTS_FILE.open(newline="", encoding="utf-8") as source:
         reader = csv.DictReader(source)
         if reader.fieldnames != list(RESULT_COLUMNS):
             raise ValueError(f"Cannot resume {RESULTS_FILE}: unexpected CSV columns.")
@@ -96,37 +100,33 @@ def load_results(settings, configurations):
     # Return the rows of previously completed configurations.
     return rows
 
-"""Format a metric as mean ± standard deviation across model seeds."""
-def format_score(score):
-    if score["std"] is None:
-        return f"{score['mean']:.4f}"
-    return f"{score['mean']:.4f} ± {score['std']:.4f}"
 
-"""Save completed configurations, ordered by mean validation macro-F1."""
 def save_results(experiment_rows):
+    """Save completed configurations, ordered by mean validation macro-F1."""
     # Sort the completed configurations so the best result appears first.
     sorted_rows = sorted(
         experiment_rows,
-        key = lambda row: row["macro_f1_mean"],
-        reverse = True,
+        key=lambda row: row["macro_f1_mean"],
+        reverse=True,
     )
 
     # Create the results directory if it does not exist.
-    RESULTS_FILE.parent.mkdir(parents = True, exist_ok = True)
+    RESULTS_FILE.parent.mkdir(parents=True, exist_ok=True)
 
     # Write to a temporary file before replacing the previous results.
     # If writing is interrupted, the previous completed CSV is still available.
     temporary_file = RESULTS_FILE.with_suffix(".tmp")
-    with temporary_file.open("w", newline = "", encoding = "utf-8") as output:
-        writer = csv.DictWriter(output, fieldnames = RESULT_COLUMNS)
+    with temporary_file.open("w", newline="", encoding="utf-8") as output:
+        writer = csv.DictWriter(output, fieldnames=RESULT_COLUMNS)
         writer.writeheader()
         writer.writerows(sorted_rows)
 
     # Path.replace() replaces the previous CSV only after the new results have been written.
     temporary_file.replace(RESULTS_FILE)
 
-"""Train each configuration, compare validation performance, and save the results."""
+
 def main():
+    """Train each configuration, compare validation performance, and save the results."""
     # MLP-specific settings belong to mlp_config; class-weight power is shared
     # with GraphSAGE and the other models, so it belongs to the shared config.
     setting_modules = {
@@ -197,15 +197,16 @@ def main():
     print(f"Total training runs: {len(configurations) * len(config.MODEL_SEEDS)}")
 
     print(f"Completed configurations: {len(completed_configurations)}/{len(configurations)}")
-    print(f"Remaining training runs: {(len(configurations) - len(completed_configurations)) * len(config.MODEL_SEEDS)}")
+    remaining = len(configurations) - len(completed_configurations)
+    print(f"Remaining training runs: {remaining * len(config.MODEL_SEEDS)}")
 
     # Run the experiments while ensuring that temporary configuration changes
     # are restored afterward, even if an experiment fails.
     try:
         # enumerate() provides both the configuration and its position in the list.
-        # start = 1 makes the numbering begin at 1 instead of 0.
+        # start=1 makes the numbering begin at 1 instead of 0.
         # Example: (1, (128, 0.0, 0.005, 0.0)), (2, (128, 0.0, 0.005, 0.5)), and so on.
-        for number, values in enumerate(configurations, start = 1):
+        for number, values in enumerate(configurations, start=1):
 
             # Create a readable description of the current configuration.
             # Example: [2/81] WORKING_SPACE=128, DROPOUT=0.0, LEARNING_RATE=0.005, CLASS_WEIGHT_POWER=0.5
@@ -253,7 +254,7 @@ def main():
                     graph["y"][val_mask],
                     predictions[val_mask],
                     labels,
-                    class_names = ROAD_CLASSES,
+                    class_names=ROAD_CLASSES,
                 )
 
                 # Collect this seed's evaluation metrics and selected epoch
@@ -270,7 +271,7 @@ def main():
 
             # Summarize performance across all model seeds for this configuration.
             summary = summarize_runs(validation_results)
-            print(f"  Mean validation macro-F1: {format_score(summary['macro_f1'])}")
+            print(f"  Mean validation macro-F1: {format_mean_std(summary['macro_f1'])}")
 
             # Each dictionary becomes one CSV row containing settings and metrics.
             # **settings adds the shared experimental settings to the row.
@@ -315,7 +316,7 @@ def main():
     for row in experiment_rows:
         # Format the mean macro-F1 and standard deviation into a readable string.
         # Example: 0.2692 ± 0.0040
-        macro_f1 = format_score({
+        macro_f1 = format_mean_std({
             "mean": row["macro_f1_mean"],
             "std": row["macro_f1_std"],
         })
@@ -330,6 +331,7 @@ def main():
 
     # Confirm where the results were saved so they can be found later.
     print(f"\nSaved results to {RESULTS_FILE}")
+
 
 # Run the sweep when executed as a script, but not when imported by another file.
 if __name__ == "__main__":

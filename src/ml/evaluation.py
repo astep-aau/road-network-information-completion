@@ -1,11 +1,9 @@
-# src/ml/evaluation.py
-
 import statistics
 import warnings
 
 import numpy as np
 import torch
-from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_recall_fscore_support
+from sklearn.metrics import accuracy_score, confusion_matrix, precision_recall_fscore_support
 
 from src.db.road_type_labels import ROAD_CLASSES
 
@@ -15,6 +13,7 @@ from src.db.road_type_labels import ROAD_CLASSES
 # Road types that are in no category are left out of grouped evaluation.
 ROAD_GROUPS = {}
 for road_type, category in ROAD_CLASSES.items():
+    # setdefault makes an empty list the first time a category is seen, then the road type is added to it
     ROAD_GROUPS.setdefault(category, []).append(road_type)
 
 
@@ -23,8 +22,8 @@ def labels_in_data(y, mask):
     Returns the road type indices that occur among the labelled segments (mask = True), sorted.
 
     Use this as the labels argument of evaluate(), so every model is scored over the same road types. Road types in
-    the class list that have no segments at all (e.g. "service" in the Beijing data) are left out, because their F1
-    would always be 0 and only pull macro-F1 down.
+    ROAD_CLASSES that have no labelled segments at all are left out, because their F1 would always be 0 and only
+    pull macro-F1 down.
     """
     return sorted(y[mask].unique().tolist())
 
@@ -108,13 +107,6 @@ def grouped_evaluation(y_true, y_pred, class_names, groups=ROAD_GROUPS):
         "per_category": per_category,
         "confusion_matrix": confusion_matrix(true_category, pred_category, labels=categories),
     }
-
-
-def grouped_macro_f1(y_true, y_pred, class_names, groups=ROAD_GROUPS):
-    """
-    Macro-F1 over coarse road categories instead of single road types. Only the macro-F1 of grouped_evaluation().
-    """
-    return grouped_evaluation(y_true, y_pred, class_names, groups)["macro_f1"]
 
 
 def evaluate(y_true, y_pred, labels, class_names=None):
@@ -233,8 +225,9 @@ def summarize_runs(results):
     return summary
 
 
-def _format_mean_std(score, decimals=4):
-    # "0.8123 ± 0.0120", or only the mean if there is no standard deviation (a single run)
+def format_mean_std(score, decimals=4):
+    """A {"mean", "std"} score as "0.8123 ± 0.0120", or only the mean if there is no standard deviation (one run).
+    Also used by the sweeps, so every script prints scores the same way."""
     if score["std"] is None:
         return f"{score['mean']:.{decimals}f}"
     return f"{score['mean']:.{decimals}f} ± {score['std']:.{decimals}f}"
@@ -261,12 +254,12 @@ def format_confusion_matrix(matrix, names):
 
 
 def _format_score_table(scores, first_column):
-    # One row per road type (or category) with precision, recall, F1 and support
+    """One row per road type (or category) with precision, recall, F1 and support"""
     name_width = max(len(first_column), *(len(str(name)) for name in scores))
     lines = [f"{first_column.ljust(name_width)}  {'precision':>15}  {'recall':>15}  {'F1':>15}  {'support':>7}"]
     for name, score in scores.items():
-        lines.append(f"{str(name).ljust(name_width)}  {_format_mean_std(score['precision'], 3):>15}  "
-                     f"{_format_mean_std(score['recall'], 3):>15}  {_format_mean_std(score['f1'], 3):>15}  "
+        lines.append(f"{str(name).ljust(name_width)}  {format_mean_std(score['precision'], 3):>15}  "
+                     f"{format_mean_std(score['recall'], 3):>15}  {format_mean_std(score['f1'], 3):>15}  "
                      f"{score['support']:>7}")
     return "\n".join(lines)
 
@@ -277,10 +270,10 @@ def format_summary(summary, set_name="Validation"):
     if present, the grouped scores. set_name says which segments were scored (e.g. "Validation" or "Test").
     """
     lines = [f"Results over {summary['runs']} run(s) (mean ± standard deviation):",
-             f"{set_name} macro-F1: {_format_mean_std(summary['macro_f1'])}"]
+             f"{set_name} macro-F1: {format_mean_std(summary['macro_f1'])}"]
     if "grouped_macro_f1" in summary:
-        lines.append(f"{set_name} grouped macro-F1: {_format_mean_std(summary['grouped_macro_f1'])}")
-    lines.append(f"{set_name} accuracy: {_format_mean_std(summary['accuracy'])}")
+        lines.append(f"{set_name} grouped macro-F1: {format_mean_std(summary['grouped_macro_f1'])}")
+    lines.append(f"{set_name} accuracy: {format_mean_std(summary['accuracy'])}")
 
     lines += ["", _format_score_table(summary["per_class"], "road type"),
               "", "Confusion matrix (mean over runs):",

@@ -1,5 +1,3 @@
-# src/ml/data/database_loader.py
-
 # Loads the road network and the road type labels from the database, and turns them into a list of
 # Segment objects for the RoadGraphBuilder.
 #
@@ -14,12 +12,11 @@ import math
 from sqlalchemy import text
 
 from src.db.engine import engine, session_scope
+from src.db.road_type_labels import LABEL_RULE_VERSION
 from src.ml.data.road_graph_builder import Segment
 
-# Which labels we train on. Version 1 = the highway tag, with link roads merged into their parent type.
-LABEL_RULE_VERSION = 1
-
 # One row per segment in the map, with the name of its road type (or NULL if it has no label).
+# The labels are the ones of LABEL_RULE_VERSION, the same version the runs are saved with (src/ml/save_run.py).
 # Note that a segment in the view is one direction of a road, so a two-way road is two rows.
 # ST_AsGeoJSON gives us the shape of the road as JSON, so we can read the points with json.loads.
 # We sort by segment_id so the segments always come in the same order, otherwise the split would change.
@@ -76,22 +73,20 @@ SELECT_TRAFFIC = text("""
 
 
 async def read_traffic():
-    # returns a dict {segment_id: [traversals, speed sum, acceleration sum, acceleration count,
-    #                                squared speed sum, slow traversals]}
+    """Returns a dict {segment_id: [traversals, speed sum, acceleration sum, acceleration count,
+    squared speed sum, slow traversals]}, in the order of the columns of SELECT_TRAFFIC.
+    Segments that no taxi drove on are not in the dict."""
     async with session_scope() as session:
         result = await session.execute(SELECT_TRAFFIC, {"max_acceleration": MAX_ACCELERATION, "slow_speed": SLOW_SPEED})
         rows = result.all()
 
-    traffic = {}
-    for row in rows:
-        segment_id = row[0]
-        traffic[segment_id] = list(row[1:])
-    return traffic
+    # row[0] is the segment_id, the rest are the numbers
+    return {row[0]: list(row[1:]) for row in rows}
 
 
 async def read_edges():
-    # reads all the edges from the database. Every edge is a dict with its columns.
-    # oneway is True or False (the view already turned the oneway tag into a boolean)
+    """Returns every edge in the map as a dict: fid, u, v, key, oneway, points (list of (lon, lat)) and label
+    (the road type name, or None). oneway is always True or False, because the view turns the tag into a boolean."""
     async with session_scope() as session:
         result = await session.execute(SELECT_EDGES, {"version": LABEL_RULE_VERSION})
         rows = result.all()
@@ -99,17 +94,16 @@ async def read_edges():
     edges = []
     for fid, u, v, key, oneway, geojson, label in rows:
         # the geometry is a LINESTRING, so coordinates is a list of [lon, lat]
-        points = []
-        for point in json.loads(geojson)["coordinates"]:
-            points.append((point[0], point[1]))
+        points = [(point[0], point[1]) for point in json.loads(geojson)["coordinates"]]
         edges.append({"fid": fid, "u": u, "v": v, "key": key, "oneway": oneway, "points": points, "label": label})
     return edges
 
 
 def edges_to_segments(edges, traffic=None):
-    # The edges are already split at junctions, but a two-way road is in the view twice:
-    # once from u to v and once from v to u. We merge the two into one segment that keeps both edge ids.
-    # traffic is the dict from read_traffic(). The traffic of both directions is added together.
+    """The edges are already split at junctions, but a two-way road is in the view twice:
+    once from u to v and once from v to u. We merge the two into one segment that keeps both edge ids.
+    traffic is the dict from read_traffic(). The traffic of both directions is added together.
+    """
     if traffic is None:
         traffic = {}
 
@@ -146,7 +140,9 @@ def edges_to_segments(edges, traffic=None):
 
 
 def add_traffic(segment, traffic):
-    # adds up the traffic of all the edge ids of the segment, and saves the averages on the segment
+    """Adds up the traffic of all edge ids of the segment (both directions of a two-way road) and sets
+    traversal_count, avg_speed, speed_std, slow_share and avg_acceleration on the segment. Values we can not
+    compute (no traffic, or no usable acceleration) stay None."""
     count = 0
     speed_sum = 0.0
     acceleration_sum = 0.0
@@ -154,13 +150,16 @@ def add_traffic(segment, traffic):
     squared_speed_sum = 0.0
     slow_count = 0
     for edge_id in segment.edge_ids:
-        if edge_id in traffic:
-            count = count + traffic[edge_id][0]
-            speed_sum = speed_sum + traffic[edge_id][1]
-            acceleration_sum = acceleration_sum + traffic[edge_id][2]
-            acceleration_count = acceleration_count + traffic[edge_id][3]
-            squared_speed_sum = squared_speed_sum + traffic[edge_id][4]
-            slow_count = slow_count + traffic[edge_id][5]
+        if edge_id not in traffic:
+            continue
+        # the same order as the columns of SELECT_TRAFFIC
+        edge_count, edge_speeds, edge_accelerations, edge_accel_count, edge_squared_speeds, edge_slow = traffic[edge_id]
+        count += edge_count
+        speed_sum += edge_speeds
+        acceleration_sum += edge_accelerations
+        acceleration_count += edge_accel_count
+        squared_speed_sum += edge_squared_speeds
+        slow_count += edge_slow
 
     segment.traversal_count = count
     # no traffic means we don't know the speed, so it stays None
@@ -176,7 +175,9 @@ def add_traffic(segment, traffic):
 
 
 def load_segments():
-    # The training scripts are not async, so this function runs the async database code for them
+    """Returns the road network as a list of Segment objects for the RoadGraphBuilder: two-way roads merged into
+    one segment, each with its label and traffic. The training code is not async, so this runs the async database
+    code for it."""
     edges, traffic = asyncio.run(read_from_database())
 
     print("Constructing road segments and combining traffic information...")
@@ -187,6 +188,7 @@ def load_segments():
 
 
 async def read_from_database():
+    """The edges and the traffic, read in one asyncio.run (see load_segments)"""
     print("Loading road network and road-type labels from the database...")
     edges = await read_edges()
     print(f"Loaded {len(edges)} directed road segments.")

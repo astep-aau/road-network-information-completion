@@ -7,7 +7,9 @@ from src.db.models.base import SCHEMA, Base, Partition, TaskType, partition_enum
 
 
 class Attribute(Base):
-    # Something we want to predict for a segment, for example "road_type"
+    """Something we want to predict for a segment, for example "road_type".
+    Identity() means the database picks the id when a row is saved.
+    """
     __tablename__ = "attribute"
     __table_args__ = {"schema": SCHEMA}
 
@@ -18,8 +20,9 @@ class Attribute(Base):
 
 
 class AttributeClass(Base):
-    # The classes of an attribute, e.g. "primary" or "residential" for road_type.
-    # category is the coarse group the class belongs to.
+    """The classes of an attribute, e.g. "primary" or "residential" for road_type.
+    category is the coarse group the class belongs to.
+    """
     __tablename__ = "attribute_class"
     __table_args__ = {"schema": SCHEMA}
 
@@ -30,7 +33,7 @@ class AttributeClass(Base):
 
 
 class LabelRule(Base):
-    # Describes how the labels were made. Has a version so we can change the rule later.
+    """Describes how the labels were made. Has a version so we can change the rule later."""
     __tablename__ = "label_rule"
     __table_args__ = {"schema": SCHEMA}
 
@@ -41,7 +44,7 @@ class LabelRule(Base):
 
 
 class SegmentLabel(Base):
-    # The true label of a segment. For classification class_id is set, for regression value is set.
+    """The true label of a segment. For classification class_id is set, for regression value is set."""
     __tablename__ = "segment_label"
     __table_args__ = (
         # foreign keys with two columns have to be written like this
@@ -64,7 +67,7 @@ class SegmentLabel(Base):
 
 
 class Split(Base):
-    # A train/val/test split, method is e.g. "random" or "spatial"
+    """A train/val/test split. method says how it was made, e.g. "random (seed 42, train 0.6, val 0.2)"."""
     __tablename__ = "split"
     __table_args__ = {"schema": SCHEMA}
 
@@ -74,7 +77,7 @@ class Split(Base):
 
 
 class SplitAssignment(Base):
-    # Which partition (train, val or test) each segment is in for a split
+    """Which partition (train, val or test) each segment is in for a split"""
     __tablename__ = "split_assignment"
     __table_args__ = {"schema": SCHEMA}
 

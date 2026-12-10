@@ -27,7 +27,7 @@ async def get_run(run_id: int, session: AsyncSession = Depends(get_session)):
     epochs.sort(key=lambda epoch: epoch.epoch)
     metrics = await MetricRepository(session).get_all(run_id=run_id)
 
-    # turn the database rows into the response classes
+    # RunDetailResponse is a RunResponse plus two lists, so we copy the run's fields in (**) and add the lists
     return RunDetailResponse(
         **RunResponse.model_validate(run).model_dump(),
         epochs=[EpochResponse.model_validate(epoch) for epoch in epochs],

@@ -38,6 +38,7 @@ src/ml/
 ├── config.py                   # Settings shared by all models (split, seeds, epochs)
 ├── device.py                   # Picks the GPU or the CPU to train on
 ├── evaluation.py               # Shared evaluation: macro-F1, accuracy, per-class and grouped scores
+├── run_seeds.py                # Trains, scores and saves a model once per seed (used by every dev and final run script)
 └── save_run.py                 # Saves the runs (settings, training curve, scores, predictions) in the database
 ```
 

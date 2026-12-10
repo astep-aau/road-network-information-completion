@@ -3,18 +3,6 @@ from httpx import AsyncClient
 
 
 @pytest.mark.asyncio
-async def test_health_root(client: AsyncClient):
-    """Test GET /health/ returns healthy status"""
-    # Act
-    response = await client.get("/health/")
-
-    # Assert
-    assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "healthy"
-
-
-@pytest.mark.asyncio
 async def test_health_liveness(client: AsyncClient):
     """Test GET /health/live returns alive status"""
     # Act

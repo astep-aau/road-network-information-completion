@@ -1,7 +1,6 @@
-# src/ml/models/graphsage/scripts/sweep_graphsage.py
-
 # Hyperparameter sweep: trains GraphSAGE with every combination of the values in SWEEP and prints which combination
-# scored best on the validation set. Use this while tuning, instead of changing graphsage_config.py by hand between runs.
+# scored best on the validation set. Use this while tuning, instead of changing graphsage_config.py by hand between
+# runs. Run it from the repo root: python -m src.ml.models.graphsage.scripts.sweep_graphsage
 # Like the development run, it only scores on the VALIDATION set. The test set is never used here.
 #
 # How it searches: it tries every combination (a full grid search), so settings that only work well together are not
@@ -20,7 +19,7 @@ import os
 from src.ml import config
 from src.ml.class_weights import compute_class_weights
 from src.ml.data.road_graph_builder import ROAD_CLASSES
-from src.ml.evaluation import evaluate, summarize_runs
+from src.ml.evaluation import evaluate, format_mean_std, summarize_runs
 from src.ml.models.graphsage import graphsage_config as sage_config
 from src.ml.models.graphsage.train_graphsage import prepare_data, train_graphsage
 
@@ -51,26 +50,22 @@ SWEEP = {
 # models: the sweep needs several seeds to tell real differences from noise, also when the dev runs use only one.
 SWEEP_SEEDS = [0, 1, 2]
 
-# The table is also saved here, so the results are kept after the terminal is closed. The artifacts folder is git-ignored.
+# The table is also saved here, so the results are kept after the terminal is closed (artifacts/ is git-ignored).
 # It is saved again after every combination, so the results so far are kept if the sweep is stopped early.
 # A new name for each sweep, so the results of the earlier sweeps are not overwritten.
 RESULTS_FILE = "artifacts/graphsage_sweep_2.csv"
 
 
 def _settings_module(name):
-    # The module a setting is in. CLASS_WEIGHT_POWER is in src/ml/config.py, because it is shared with the other models;
-    # every other setting is in graphsage_config.py.
+    """The module a setting is in. CLASS_WEIGHT_POWER is in src/ml/config.py, because it is shared with the other
+    models; every other setting is in graphsage_config.py."""
     return config if name == "CLASS_WEIGHT_POWER" else sage_config
 
 
-def _format_score(score):
-    # "0.4612 ± 0.0070", the same format as the development run
-    return f"{score['mean']:.4f} ± {score['std']:.4f}" if score["std"] is not None else f"{score['mean']:.4f}"
-
-
 def _train_combination(data, values):
-    # Trains GraphSAGE with these settings once per seed in SWEEP_SEEDS and returns one result row:
-    # {"values": the setting values in the order of SWEEP, "summary": summarize_runs() result, "best_epochs": [...]}
+    """Trains GraphSAGE with these settings once per seed in SWEEP_SEEDS and returns one result row:
+    {"values": the setting values in the order of SWEEP, "summary": summarize_runs() result, "best_epochs": [...]}
+    """
     graph, train_mask, val_mask, labels = data
 
     # train_graphsage reads the settings from graphsage_config when it is called, so changing them here changes the
@@ -95,13 +90,14 @@ def _train_combination(data, values):
         print(f"    Seed {seed}: best epoch {best_epoch}, validation macro-F1 {result['macro_f1']:.4f}")
 
     summary = summarize_runs(results)
-    print(f"    Validation macro-F1: {_format_score(summary['macro_f1'])}")
+    print(f"    Validation macro-F1: {format_mean_std(summary['macro_f1'])}")
     return {"values": values, "summary": summary, "best_epochs": best_epochs}
 
 
 def _save_results(rows):
-    # Saves every combination trained so far, best first, with mean and standard deviation in separate columns so it
-    # is easy to use in a spreadsheet
+    """Saves every combination trained so far, best first, with mean and standard deviation in separate columns so it
+    is easy to use in a spreadsheet
+    """
     os.makedirs(os.path.dirname(RESULTS_FILE), exist_ok=True)
     with open(RESULTS_FILE, "w", newline="") as file:
         writer = csv.writer(file)
@@ -115,12 +111,13 @@ def _save_results(rows):
 
 
 def _print_table(rows):
-    # All combinations trained, best macro-F1 first. A combination is only really better than another if the
-    # difference is clearly bigger than their standard deviations.
+    """All combinations trained, best macro-F1 first. A combination is only really better than another if the
+    difference is clearly bigger than their standard deviations.
+    """
     rows = sorted(rows, key=lambda row: row["summary"]["macro_f1"]["mean"], reverse=True)
     headers = list(SWEEP) + ["macro-F1 (mean ± std)", "accuracy (mean ± std)", "best epochs"]
     table = [[str(value) for value in row["values"]]
-             + [_format_score(row["summary"]["macro_f1"]), _format_score(row["summary"]["accuracy"]),
+             + [format_mean_std(row["summary"]["macro_f1"]), format_mean_std(row["summary"]["accuracy"]),
                 ", ".join(str(epoch) for epoch in row["best_epochs"])]
              for row in rows]
 

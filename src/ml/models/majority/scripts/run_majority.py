@@ -1,10 +1,10 @@
-# src/ml/models/majority/scripts/run_majority.py
-
 # Majority-class baseline (report: Evaluation Protocol). Always predicts the most frequent road type of the training
 # segments and scores that on the validation and test sets, so the candidate models can be compared against it.
 #
 # Unlike the other models it has no random starting weights and no settings to tune, so it is run once instead of once
 # per seed (every seed would give the same result), and the test set can be scored right away: nothing is chosen on it.
+#
+# Run it from the repo root: python -m src.ml.models.majority.scripts.run_majority
 
 from src.ml.data.database_loader import load_segments
 from src.ml.data.road_graph_builder import RoadGraphBuilder, ROAD_CLASSES
