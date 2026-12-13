@@ -1,11 +1,10 @@
 # Prepares the data and trains GraphSAGE. Used by dev_run_graphsage.py (scored on the validation set during
 # development) and final_testrun_graphsage.py (scored on the test set once, at the end).
 
+"""Imports"""
 import copy
-
 import torch
 import torch.nn.functional as F
-
 from src.ml import config
 from src.ml.class_weights import compute_class_weights
 from src.ml.data.database_loader import load_segments
@@ -15,7 +14,6 @@ from src.ml.device import describe_device, get_device, graph_to_device
 from src.ml.evaluation import evaluate, labels_in_data
 from src.ml.models.graphsage import graphsage_config as sage_config
 from src.ml.models.graphsage.graphsage_model import GraphSAGE
-
 
 def prepare_data():
     """Everything that is the same for every training run: the graph, the split, the standardised features, the class
@@ -60,7 +58,6 @@ def prepare_data():
 
     return graph, train_mask, val_mask, test_mask, class_weights, labels
 
-
 def saved_settings():
     """The settings saved with every GraphSAGE run in the database (model_run.hyperparameters), so a run can be
     trained again with the same settings
@@ -77,9 +74,9 @@ def saved_settings():
     }
 
 
-# The * means include_neighbour_labels can only be given by name: train_graphsage(..., include_neighbour_labels=False)
+# The * means include_neighbour_labels and separate_coverage can only be given by name.
 def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, history=None, *,
-                    include_neighbour_labels=True):
+                    include_neighbour_labels=True, separate_coverage=False):
     """Trains one GraphSAGE model with the given seed and returns its predictions for every segment, from the epoch with
     the best validation macro-F1. Returns predictions, best_epoch.
     The test set is not passed in, so it can never influence training or the choice of epoch.
@@ -87,6 +84,8 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
     save it in the database as the training curve. val_macro_f1 is None for the epochs that were not validated.
     include_neighbour_labels controls whether the neighbour label columns are added to the normal features
     (the ablation study turns it off to see how much they help).
+    separate_coverage controls whether the known neighbouring road-type distribution and known-label coverage
+    are represented separately. It only applies when include_neighbour_labels is True.
     """
 
     # The second layer outputs one class score for each road type, read from the class list so they stay in sync.
@@ -110,12 +109,13 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
     # Start with the normal features selected for this run.
     full_x = graph["x"]
 
-    # If neighbour label features are included, append one column per road type.
+    # If neighbour label features are included, append one column per road type
+    # and an additional coverage column if separate_coverage is enabled.
     # For validation and prediction, the shares are calculated using ALL the training labels.
     if include_neighbour_labels:
         full_x = torch.cat([full_x, neighbour_label_shares(
-            graph["edge_index"], graph["y"], train_mask, road_types
-        )], dim=1)
+            graph["edge_index"], graph["y"], train_mask, road_types, separate_coverage = separate_coverage
+        )], dim = 1)
 
     # The number of features each road segment has, read from the data so it stays correct if features are added.
     road_features = full_x.shape[1]
@@ -162,14 +162,14 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
             x = graph["x"]
 
             # Hide the labels of this group when neighbour label features are included.
-            # The shares use the other training labels only, preventing a segment from seeing its own label
-            # through its neighbours.
+            # Both the road-type shares and the optional coverage feature use the other training labels only,
+            # preventing a segment from seeing its own label through its neighbours.
             if include_neighbour_labels:
                 known = train_mask.clone()
                 known[group] = False
                 x = torch.cat([x, neighbour_label_shares(
-                    graph["edge_index"], graph["y"], known, road_types
-                )], dim=1)
+                    graph["edge_index"], graph["y"], known, road_types, separate_coverage = separate_coverage
+                )], dim = 1)
 
             # Clear the gradients from the previous step. PyTorch adds new gradients to the old ones, so without this
             # every step would also include the directions of all earlier steps.

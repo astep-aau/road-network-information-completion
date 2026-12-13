@@ -269,25 +269,31 @@ def known_masks(monkeypatch):
     recorded = []
     real_shares = train_module.neighbour_label_shares
 
-    def spy_shares(edge_index, y, known_mask, num_classes):
+    def spy_shares(edge_index, y, known_mask, num_classes, *, separate_coverage = False):
         recorded.append(known_mask.clone())
-        return real_shares(edge_index, y, known_mask, num_classes)
+        return real_shares(
+            edge_index, y, known_mask, num_classes, separate_coverage = separate_coverage
+        )
 
     monkeypatch.setattr(train_module, "neighbour_label_shares", spy_shares)
-    return recorded
 
+    return recorded
 
 # Checks that every epoch hides every training segment exactly once. The first call is for validation and the
 # predictions and uses all training labels. After that there are 3 calls per epoch, one per group.
-def test_every_training_segment_is_hidden_once_per_epoch(small_road_network, few_epochs, known_masks):
+@pytest.mark.parametrize("separate_coverage", [False, True])
+def test_every_training_segment_is_hidden_once_per_epoch(
+        small_road_network, few_epochs, known_masks, separate_coverage):
     graph, train_mask, val_mask, class_weights, labels = small_road_network
 
-    train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed=0)
+    train_graphsage(
+        graph, train_mask, val_mask, class_weights, labels, seed = 0, separate_coverage = separate_coverage
+    )
 
     assert torch.equal(known_masks[0], train_mask)
     assert len(known_masks) == 1 + 5 * 3
     for epoch in range(5):
-        hidden_count = torch.zeros(len(train_mask), dtype=torch.long)
+        hidden_count = torch.zeros(len(train_mask), dtype = torch.long)
         for known in known_masks[1 + epoch * 3: 1 + (epoch + 1) * 3]:
             # the hidden segments in this step: training segments that are not known
             hidden = train_mask & ~known
@@ -296,17 +302,19 @@ def test_every_training_segment_is_hidden_once_per_epoch(small_road_network, few
         # every training segment hidden exactly once, and nothing else ever hidden
         assert torch.equal(hidden_count, train_mask.long())
 
-
 # Checks that the neighbour label columns only ever use training labels, never validation or test labels.
-def test_neighbour_labels_only_use_training_labels(small_road_network, few_epochs, known_masks):
+@pytest.mark.parametrize("separate_coverage", [False, True])
+def test_neighbour_labels_only_use_training_labels(
+        small_road_network, few_epochs, known_masks, separate_coverage):
     graph, train_mask, val_mask, class_weights, labels = small_road_network
 
-    train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed=0)
+    train_graphsage(
+        graph, train_mask, val_mask, class_weights, labels, seed = 0, separate_coverage = separate_coverage
+    )
 
     for known in known_masks:
         # known must be a subset of the training segments
         assert not (known & ~train_mask).any()
-
 
 # Checks that the loss is only computed on the hidden group, so a segment is never trained on while its own
 # label is in the input.
@@ -386,7 +394,9 @@ def test_groups_must_be_at_least_two(small_road_network, few_epochs, monkeypatch
 
 # Checks that train_graphsage reads its settings from graphsage_config when it is called, not hard-coded values. The
 # sweep relies on this: it changes graphsage_config between runs and expects the next model to use the new values.
-def test_training_uses_current_graphsage_settings(small_road_network, monkeypatch):
+@pytest.mark.parametrize("separate_coverage", [False, True])
+def test_training_uses_current_graphsage_settings(
+        small_road_network, monkeypatch, separate_coverage):
     graph, train_mask, val_mask, class_weights, labels = small_road_network
     monkeypatch.setattr(config, "EPOCHS", 1)
     monkeypatch.setattr(sage_config, "WORKING_SPACE", 11)
@@ -411,12 +421,19 @@ def test_training_uses_current_graphsage_settings(small_road_network, monkeypatc
     monkeypatch.setattr(train_module, "GraphSAGE", spy_model)
     monkeypatch.setattr(torch.optim, "Adam", spy_adam)
 
-    train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed=0)
+    train_graphsage(
+        graph, train_mask, val_mask, class_weights, labels, seed = 0, separate_coverage = separate_coverage
+    )
 
-    # The model gets the normal features plus one neighbour label column per road type
-    assert model_settings == [(graph["x"].shape[1] + len(ROAD_CLASSES), 11, len(ROAD_CLASSES), 0.3)]
+    # The model gets the normal features plus one neighbour label column per road type.
+    expected_features = graph["x"].shape[1] + len(ROAD_CLASSES)
+
+    # An additional feature column is expected when coverage is represented separately.
+    if separate_coverage:
+        expected_features += 1
+
+    assert model_settings == [(expected_features, 11, len(ROAD_CLASSES), 0.3)]
     assert optimizer_settings == [(0.003, 1e-4)]
-
 
 # Checks that with VALIDATE_EVERY = 2 the validation set is only checked after epochs 2 and 4, and after the last
 # epoch (5) even though 5 is not a multiple of 2. Without the last check, the last epochs could never be chosen.
