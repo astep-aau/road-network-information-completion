@@ -5,6 +5,7 @@ improves GraphSAGE classification performance.
 Run it from the repo root: python -m src.ml.scripts.graphsage_improvement_study
 """
 
+"""Imports"""
 import contextlib
 import csv
 import io
@@ -26,6 +27,10 @@ FEATURE_REPRESENTATIONS = {
     "original": False,
     "separate_coverage": True,
 }
+
+# Use the original two-layer architecture to isolate the effect of
+# changing the neighbouring road-type feature representation.
+NUM_LAYERS = 2
 
 def run_graphsage_improvement_study():
     """Compare the two neighbouring road-type representations at different label availability levels."""
@@ -57,7 +62,7 @@ def run_graphsage_improvement_study():
 
     # Record the shared experimental settings for reproducibility.
     settings = {
-        **saved_settings(),
+        **saved_settings(num_layers = NUM_LAYERS),
         "model_seeds": " ".join(map(str, config.MODEL_SEEDS)),
         "split_seed": config.SPLIT_SEED,
         "split_strategy": config.STRATEGY,
@@ -66,6 +71,10 @@ def run_graphsage_improvement_study():
         "validation_segments": int(val_mask.sum().item()),
         "test_segments": int(test_mask.sum().item()),
     }
+
+    # Separate coverage varies between the investigated representations
+    # and is therefore recorded individually for each experimental configuration.
+    settings.pop("separate_coverage")
 
     experiment_rows = []
 
@@ -119,6 +128,7 @@ def run_graphsage_improvement_study():
                         graph, train_mask, val_mask, class_weights, labels, seed,
                         include_neighbour_labels = True,
                         separate_coverage = separate_coverage,
+                        num_layers = NUM_LAYERS,
                     )
 
                 # Evaluate only the fixed validation set.

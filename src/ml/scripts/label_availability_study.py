@@ -3,6 +3,7 @@
 Run it from the repo root: python -m src.ml.scripts.label_availability_study
 """
 
+"""Imports"""
 import contextlib
 import csv
 import io
@@ -19,6 +20,11 @@ from src.ml.models.graphsage.train_graphsage import saved_settings, train_graphs
 # Proportions of the labelled road network available for training.
 # The validation and test sets remain fixed across all experiments.
 LABEL_AVAILABILITY_LEVELS = [0.6, 0.4, 0.2, 0.1, 0.05]
+
+# Retain the original GraphSAGE architecture and neighbouring road-type
+# representation used in the label availability study.
+NUM_LAYERS = 2
+SEPARATE_COVERAGE = False
 
 def create_training_subset(y, original_train_mask, label_share, seed):
     """Construct a stratified subset of the original training mask.
@@ -131,7 +137,10 @@ def run_label_availability_study():
     # Retrieve the current GraphSAGE settings using saved_settings() and combine them with the shared experimental settings.
     # The ** operator unpacks the dictionary returned by saved_settings() into the new dictionary.
     settings = {
-        **saved_settings(),
+        **saved_settings(
+            separate_coverage = SEPARATE_COVERAGE,
+            num_layers = NUM_LAYERS,
+        ),
         "input_features": graph["x"].shape[1] + len(ROAD_CLASSES),
         "model_seeds": " ".join(map(str, config.MODEL_SEEDS)),
         "split_seed": config.SPLIT_SEED,
@@ -206,6 +215,8 @@ def run_label_availability_study():
                 predictions, best_epoch = train_graphsage(
                     graph, train_mask, val_mask, class_weights, labels, seed,
                     include_neighbour_labels = True,
+                    separate_coverage = SEPARATE_COVERAGE,
+                    num_layers = NUM_LAYERS,
                 )
 
             # Record the best epoch of the current training run.

@@ -7,6 +7,8 @@ import torch
 from src.ml import config
 from src.ml.scripts import graphsage_improvement_study as study_module
 from src.ml.data.road_graph_builder import ROAD_CLASSES
+from src.ml.models.graphsage import graphsage_config as sage_config
+
 
 def test_graphsage_improvement_study(monkeypatch, tmp_path):
     """Verify that both feature representations are compared under identical experimental conditions."""
@@ -20,6 +22,10 @@ def test_graphsage_improvement_study(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "EPOCHS", 2)
     monkeypatch.setattr(config, "MODEL_SEEDS", [0, 1])
     monkeypatch.setattr(config, "CLASS_WEIGHT_POWER", 0.0)
+
+    # Verify that the study overrides the default GraphSAGE configuration.
+    monkeypatch.setattr(sage_config, "NUM_LAYERS", 3)
+    monkeypatch.setattr(sage_config, "SEPARATE_COVERAGE", False)
 
     # Create 160 labelled segments with all eight road types, plus one segment without a usable label.
     # Each road type has 12 training, 4 validation and 4 test segments.
@@ -79,7 +85,7 @@ def test_graphsage_improvement_study(monkeypatch, tmp_path):
 
     # Simulate training with predictable results instead of training an actual GraphSAGE model.
     def fake_train(feature_graph, training, validation, weights, labels, seed, *,
-                   include_neighbour_labels, separate_coverage):
+                   include_neighbour_labels, separate_coverage, num_layers):
 
         assert feature_graph is graph
         assert torch.equal(validation, val_mask)
@@ -88,6 +94,9 @@ def test_graphsage_improvement_study(monkeypatch, tmp_path):
         assert torch.equal(weights, torch.ones(8))
         assert labels == list(range(8))
         assert include_neighbour_labels is True
+
+        # The feature representation study must retain the original two-layer architecture.
+        assert num_layers == 2
 
         # Record the training subset, model seed and feature representation.
         train_calls.append((training.clone(), seed, separate_coverage))
@@ -164,6 +173,7 @@ def test_graphsage_improvement_study(monkeypatch, tmp_path):
         assert row["representation"] == ("separate_coverage" if separate_coverage else "original")
         assert row["separate_coverage"] == str(separate_coverage)
         assert int(row["input_features"]) == (19 if separate_coverage else 18)
+        assert int(row["num_layers"]) == 2
         assert float(row["requested_label_share"]) == label_share
         assert float(row["actual_label_share"]) == pytest.approx(label_share)
         assert int(row["known_labels"]) == expected_count
@@ -183,3 +193,4 @@ def test_graphsage_improvement_study(monkeypatch, tmp_path):
                 assert float(row[f"{metric}_mean"]) == pytest.approx(0.5)
                 assert float(row[f"{metric}_std"]) == pytest.approx(1 / (2 ** 0.5))
                 assert row[f"{metric}_by_seed"] == "1.0000 0.0000"
+                

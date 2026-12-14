@@ -8,8 +8,9 @@
 # The selected configuration achieved 0.8821 ± 0.0003 with hidden size 512 and an accuracy of 0.8934.
 # Hidden size 512 was selected because it achieved nearly identical performance at a lower computational cost.
 
-# Hidden size: after the first layer, each road segment is described by this many learned numbers, which the second
-# layer uses to score the road types. Bigger can capture more patterns but is slower and may overfit more easily.
+# Hidden size: the number of learned values representing each road segment
+# after each hidden GraphSAGE layer. Bigger can capture more patterns but
+# is slower and may overfit more easily.
 # Sweep: 512 (0.8760) and 768 (0.8759) achieved nearly identical mean scores across their respective configurations.
 # Training with 512 hidden units took approximately 7.5 minutes per run compared to 12 minutes with 768.
 WORKING_SPACE = 512
@@ -43,3 +44,17 @@ VALIDATE_EVERY = 1
 # The same group-based training schedule is retained when neighbour label features are disabled during the ablation
 # study, ensuring that the number of weight updates per epoch remains unchanged across feature sets.
 GROUPS = 5
+
+# Number of GraphSAGE layers, including the output layer.
+# 2 layers: one hidden layer and one output layer.
+# 3 layers: two hidden layers and one output layer.
+# The Sprint 5 depth study showed that three layers improved classification
+# performance at both investigated label availability levels.
+NUM_LAYERS = 3
+
+# Controls how neighbouring road-type information is represented.
+# False: 8 neighbouring road-type features (18 total input features).
+# True: 8 neighbouring road-type proportions and a separate known-label
+#       coverage feature (19 total input features).
+# The Sprint 5 feature representation study favoured the original representation.
+SEPARATE_COVERAGE = False

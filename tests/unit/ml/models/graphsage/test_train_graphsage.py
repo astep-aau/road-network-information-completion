@@ -400,16 +400,28 @@ def test_groups_must_be_at_least_two(small_road_network, few_epochs, monkeypatch
 
 # Checks that train_graphsage reads its settings from graphsage_config when it is called, not hard-coded values. The
 # sweep relies on this: it changes graphsage_config between runs and expects the next model to use the new values.
+# Also checks that experiments can explicitly override the model depth and neighbouring feature representation.
 @pytest.mark.parametrize("separate_coverage", [False, True])
 @pytest.mark.parametrize("num_layers", [2, 3])
+@pytest.mark.parametrize("override_settings", [False, True])
 def test_training_uses_current_graphsage_settings(
-        small_road_network, monkeypatch, separate_coverage, num_layers):
+        small_road_network, monkeypatch, separate_coverage, num_layers, override_settings):
     graph, train_mask, val_mask, class_weights, labels = small_road_network
+
     monkeypatch.setattr(config, "EPOCHS", 1)
     monkeypatch.setattr(sage_config, "WORKING_SPACE", 11)
     monkeypatch.setattr(sage_config, "DROPOUT", 0.3)
     monkeypatch.setattr(sage_config, "LEARNING_RATE", 0.003)
     monkeypatch.setattr(sage_config, "WEIGHT_DECAY", 1e-4)
+
+    # When testing explicit overrides, configure different values to verify
+    # that the supplied arguments take precedence over the configuration.
+    if override_settings:
+        monkeypatch.setattr(sage_config, "SEPARATE_COVERAGE", not separate_coverage)
+        monkeypatch.setattr(sage_config, "NUM_LAYERS", 3 if num_layers == 2 else 2)
+    else:
+        monkeypatch.setattr(sage_config, "SEPARATE_COVERAGE", separate_coverage)
+        monkeypatch.setattr(sage_config, "NUM_LAYERS", num_layers)
 
     # Spies on the model and the optimiser: write down the settings, then create the real ones
     real_model = train_module.GraphSAGE
@@ -431,11 +443,17 @@ def test_training_uses_current_graphsage_settings(
     monkeypatch.setattr(train_module, "GraphSAGE", spy_model)
     monkeypatch.setattr(torch.optim, "Adam", spy_adam)
 
-    train_graphsage(
-        graph, train_mask, val_mask, class_weights, labels, seed = 0,
-        separate_coverage = separate_coverage,
-        num_layers = num_layers
-    )
+    # Train using either explicit overrides or the current GraphSAGE configuration.
+    if override_settings:
+        train_graphsage(
+            graph, train_mask, val_mask, class_weights, labels, seed = 0,
+            separate_coverage = separate_coverage,
+            num_layers = num_layers
+        )
+    else:
+        train_graphsage(
+            graph, train_mask, val_mask, class_weights, labels, seed = 0
+        )
 
     # The model gets the normal features plus one neighbour label column per road type.
     expected_features = graph["x"].shape[1] + len(ROAD_CLASSES)
@@ -525,7 +543,47 @@ def test_history_has_one_row_per_epoch(small_road_network, few_epochs, training_
     # The loss is a plain number (the average over the groups), so it can be saved in the database
     assert all(isinstance(row["train_loss"], float) for row in history)
 
-def test_saved_settings_records_model_depth():
-    """Checks that the number of GraphSAGE layers is recorded correctly."""
-    assert train_module.saved_settings()["num_layers"] == 2
-    assert train_module.saved_settings(num_layers = 3)["num_layers"] == 3
+# Checks that saved_settings records the current GraphSAGE configuration
+# and respects explicit overrides used by experimental scripts.
+@pytest.mark.parametrize("separate_coverage", [False, True])
+@pytest.mark.parametrize("num_layers", [2, 3])
+def test_saved_settings_records_model_configuration(
+        monkeypatch, separate_coverage, num_layers):
+
+    monkeypatch.setattr(sage_config, "SEPARATE_COVERAGE", separate_coverage)
+    monkeypatch.setattr(sage_config, "NUM_LAYERS", num_layers)
+
+    # Verify that the settings are retrieved from the configuration file.
+    settings = train_module.saved_settings()
+
+    assert settings["separate_coverage"] == separate_coverage
+    assert settings["num_layers"] == num_layers
+
+    # Select different values to verify that explicit arguments override the configuration.
+    alternative_coverage = not separate_coverage
+    alternative_layers = 3 if num_layers == 2 else 2
+
+    # Verify that both settings can be overridden.
+    overridden_settings = train_module.saved_settings(
+        separate_coverage = alternative_coverage,
+        num_layers = alternative_layers
+    )
+
+    assert overridden_settings["separate_coverage"] == alternative_coverage
+    assert overridden_settings["num_layers"] == alternative_layers
+
+    # Verify that each setting can also be overridden independently.
+    coverage_override = train_module.saved_settings(
+        separate_coverage = alternative_coverage
+    )
+
+    assert coverage_override["separate_coverage"] == alternative_coverage
+    assert coverage_override["num_layers"] == num_layers
+
+    depth_override = train_module.saved_settings(
+        num_layers = alternative_layers
+    )
+
+    assert depth_override["separate_coverage"] == separate_coverage
+    assert depth_override["num_layers"] == alternative_layers
+    

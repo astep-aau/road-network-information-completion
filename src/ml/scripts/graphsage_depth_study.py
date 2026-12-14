@@ -76,6 +76,10 @@ def run_graphsage_depth_study():
         "validation_segments": int(val_mask.sum().item()),
         "test_segments": int(test_mask.sum().item()),
     }
+    
+    # Separate coverage varies between the investigated representations
+    # and is therefore recorded individually for each experimental configuration.
+    settings.pop("separate_coverage")
 
     experiment_rows = []
 

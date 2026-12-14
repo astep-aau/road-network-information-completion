@@ -10,12 +10,12 @@
 # Every run trains for config.EPOCHS epochs, the same as the dev and final runs, so the results hold for the model
 # that is actually used.
 
+"""Imports"""
 import contextlib
 import csv
 import io
 import itertools
 import os
-
 from src.ml import config
 from src.ml.class_weights import compute_class_weights
 from src.ml.data.road_graph_builder import ROAD_CLASSES
@@ -39,11 +39,17 @@ from src.ml.models.graphsage.train_graphsage import prepare_data, train_graphsag
 # - WEIGHT_DECAY is no longer swept: 0 clearly beat 5e-4 and 5e-3, so it stays at 0.
 # - CLASS_WEIGHT_POWER was tuned on an older GraphSAGE (0.5 beat 1), before the new features and group hiding. 1 is
 #   left out, since it made GraphSAGE predict rare road types far too often (see src/ml/config.py).
+
+# Model depth and neighbouring road-type representation remain fixed at
+# the configuration selected during Sprint 5 unless additional values
+# are explicitly included in the sweep.
 SWEEP = {
     "WORKING_SPACE": [512, 768],
     "DROPOUT": [0.0, 0.2],
     "LEARNING_RATE": [0.01, 0.02],
     "CLASS_WEIGHT_POWER": [0.0, 0.5],
+    "NUM_LAYERS": [sage_config.NUM_LAYERS],
+    "SEPARATE_COVERAGE": [sage_config.SEPARATE_COVERAGE],
 }
 
 # The seeds each combination is trained with. Kept separate from config.MODEL_SEEDS, which is shared with the other
@@ -53,14 +59,12 @@ SWEEP_SEEDS = [0, 1, 2]
 # The table is also saved here, so the results are kept after the terminal is closed (artifacts/ is git-ignored).
 # It is saved again after every combination, so the results so far are kept if the sweep is stopped early.
 # A new name for each sweep, so the results of the earlier sweeps are not overwritten.
-RESULTS_FILE = "artifacts/graphsage_sweep_2.csv"
-
+RESULTS_FILE = "artifacts/graphsage_sweep_3.csv"
 
 def _settings_module(name):
     """The module a setting is in. CLASS_WEIGHT_POWER is in src/ml/config.py, because it is shared with the other
     models; every other setting is in graphsage_config.py."""
     return config if name == "CLASS_WEIGHT_POWER" else sage_config
-
 
 def _train_combination(data, values):
     """Trains GraphSAGE with these settings once per seed in SWEEP_SEEDS and returns one result row:
@@ -93,7 +97,6 @@ def _train_combination(data, values):
     print(f"    Validation macro-F1: {format_mean_std(summary['macro_f1'])}")
     return {"values": values, "summary": summary, "best_epochs": best_epochs}
 
-
 def _save_results(rows):
     """Saves every combination trained so far, best first, with mean and standard deviation in separate columns so it
     is easy to use in a spreadsheet
@@ -108,7 +111,6 @@ def _save_results(rows):
                             + [summary["macro_f1"]["mean"], summary["macro_f1"]["std"],
                                summary["accuracy"]["mean"], summary["accuracy"]["std"],
                                " ".join(str(epoch) for epoch in row["best_epochs"])])
-
 
 def _print_table(rows):
     """All combinations trained, best macro-F1 first. A combination is only really better than another if the

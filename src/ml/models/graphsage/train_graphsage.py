@@ -58,15 +58,25 @@ def prepare_data():
 
     return graph, train_mask, val_mask, test_mask, class_weights, labels
 
-def saved_settings(*, num_layers = 2):
+def saved_settings(*, separate_coverage = None, num_layers = None):
     """
-    The settings saved with every GraphSAGE run in the database (model_run.hyperparameters), so a run can be
-    trained again with the same settings.
+    The settings saved with every GraphSAGE run in the database
+    (model_run.hyperparameters), so a run can be trained again
+    with the same settings.
     """
+
+    # Use the GraphSAGE configuration unless explicitly overridden.
+    if separate_coverage is None:
+        separate_coverage = sage_config.SEPARATE_COVERAGE
+
+    if num_layers is None:
+        num_layers = sage_config.NUM_LAYERS
+
     return {
         "epochs": config.EPOCHS,
         "hidden": sage_config.WORKING_SPACE,
         "num_layers": num_layers,
+        "separate_coverage": separate_coverage,
         "dropout": sage_config.DROPOUT,
         "learning_rate": sage_config.LEARNING_RATE,
         "weight_decay": sage_config.WEIGHT_DECAY,
@@ -75,10 +85,9 @@ def saved_settings(*, num_layers = 2):
         "class_weight_power": config.CLASS_WEIGHT_POWER,
     }
 
-
 # The * means include_neighbour_labels, separate_coverage and num_layers can only be given by name.
-def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, history=None, *,
-                    include_neighbour_labels=True, separate_coverage=False, num_layers=2):
+def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, history = None, *,
+                    include_neighbour_labels = True, separate_coverage = None, num_layers = None):
     """
     Trains one GraphSAGE model with the given seed and returns its predictions for every segment, from the epoch with
     the best validation macro-F1. Returns predictions, best_epoch.
@@ -91,6 +100,13 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
     are represented separately. It only applies when include_neighbour_labels is True.
     num_layers controls the number of GraphSAGE convolutional layers, including the output layer (2 or 3).
     """
+
+    # Use the GraphSAGE configuration unless explicitly overridden by an experiment.
+    if separate_coverage is None:
+        separate_coverage = sage_config.SEPARATE_COVERAGE
+
+    if num_layers is None:
+        num_layers = sage_config.NUM_LAYERS
 
     # The output layer produces one class score for each road type, read from the class list so they stay in sync.
     road_types = len(ROAD_CLASSES)

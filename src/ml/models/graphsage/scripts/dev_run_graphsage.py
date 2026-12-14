@@ -3,9 +3,9 @@
 #
 # Run it from the repo root: python -m src.ml.models.graphsage.scripts.dev_run_graphsage
 
+"""Imports"""
 from src.ml.models.graphsage.train_graphsage import prepare_data, saved_settings, train_graphsage
 from src.ml.run_seeds import run_seeds
-
 
 if __name__ == "__main__":
     # Training, scoring and saving are shared by every model, see src/ml/run_seeds.py
