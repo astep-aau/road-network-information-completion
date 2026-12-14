@@ -282,23 +282,29 @@ def known_masks(monkeypatch):
 # Checks that every epoch hides every training segment exactly once. The first call is for validation and the
 # predictions and uses all training labels. After that there are 3 calls per epoch, one per group.
 @pytest.mark.parametrize("separate_coverage", [False, True])
+@pytest.mark.parametrize("num_layers", [2, 3])
 def test_every_training_segment_is_hidden_once_per_epoch(
-        small_road_network, few_epochs, known_masks, separate_coverage):
+        small_road_network, few_epochs, known_masks, separate_coverage, num_layers):
     graph, train_mask, val_mask, class_weights, labels = small_road_network
 
     train_graphsage(
-        graph, train_mask, val_mask, class_weights, labels, seed = 0, separate_coverage = separate_coverage
+        graph, train_mask, val_mask, class_weights, labels, seed = 0,
+        separate_coverage = separate_coverage,
+        num_layers = num_layers
     )
 
     assert torch.equal(known_masks[0], train_mask)
     assert len(known_masks) == 1 + 5 * 3
+
     for epoch in range(5):
         hidden_count = torch.zeros(len(train_mask), dtype = torch.long)
+
         for known in known_masks[1 + epoch * 3: 1 + (epoch + 1) * 3]:
             # the hidden segments in this step: training segments that are not known
             hidden = train_mask & ~known
             assert hidden.sum().item() == 2
             hidden_count = hidden_count + hidden.long()
+
         # every training segment hidden exactly once, and nothing else ever hidden
         assert torch.equal(hidden_count, train_mask.long())
 
@@ -340,8 +346,9 @@ def test_without_neighbour_labels_uses_only_original_features(small_road_network
         recorded_features.append(inputs[0].detach().clone())
 
     # Create the real model and attach the hook so we can inspect its input features.
-    def spy_model(*args):
-        model = real_model(*args)
+    # **kwargs accepts additional keyword arguments (e.g. num_layers) and forwards them to the real model.
+    def spy_model(*args, **kwargs):
+        model = real_model(*args, **kwargs)
         model.register_forward_pre_hook(record_features)
         return model
 
@@ -391,12 +398,12 @@ def test_groups_must_be_at_least_two(small_road_network, few_epochs, monkeypatch
     with pytest.raises(ValueError, match="GROUPS"):
         train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed=0)
 
-
 # Checks that train_graphsage reads its settings from graphsage_config when it is called, not hard-coded values. The
 # sweep relies on this: it changes graphsage_config between runs and expects the next model to use the new values.
 @pytest.mark.parametrize("separate_coverage", [False, True])
+@pytest.mark.parametrize("num_layers", [2, 3])
 def test_training_uses_current_graphsage_settings(
-        small_road_network, monkeypatch, separate_coverage):
+        small_road_network, monkeypatch, separate_coverage, num_layers):
     graph, train_mask, val_mask, class_weights, labels = small_road_network
     monkeypatch.setattr(config, "EPOCHS", 1)
     monkeypatch.setattr(sage_config, "WORKING_SPACE", 11)
@@ -410,9 +417,12 @@ def test_training_uses_current_graphsage_settings(
     model_settings = []
     optimizer_settings = []
 
-    def spy_model(road_features, working_space, road_types, dropout):
-        model_settings.append((road_features, working_space, road_types, dropout))
-        return real_model(road_features, working_space, road_types, dropout)
+    def spy_model(road_features, working_space, road_types, dropout, *, num_layers = 2):
+        model_settings.append((road_features, working_space, road_types, dropout, num_layers))
+        return real_model(
+            road_features, working_space, road_types, dropout,
+            num_layers = num_layers
+        )
 
     def spy_adam(parameters, **kwargs):
         optimizer_settings.append((kwargs["lr"], kwargs["weight_decay"]))
@@ -422,7 +432,9 @@ def test_training_uses_current_graphsage_settings(
     monkeypatch.setattr(torch.optim, "Adam", spy_adam)
 
     train_graphsage(
-        graph, train_mask, val_mask, class_weights, labels, seed = 0, separate_coverage = separate_coverage
+        graph, train_mask, val_mask, class_weights, labels, seed = 0,
+        separate_coverage = separate_coverage,
+        num_layers = num_layers
     )
 
     # The model gets the normal features plus one neighbour label column per road type.
@@ -432,7 +444,7 @@ def test_training_uses_current_graphsage_settings(
     if separate_coverage:
         expected_features += 1
 
-    assert model_settings == [(expected_features, 11, len(ROAD_CLASSES), 0.3)]
+    assert model_settings == [(expected_features, 11, len(ROAD_CLASSES), 0.3, num_layers)]
     assert optimizer_settings == [(0.003, 1e-4)]
 
 # Checks that with VALIDATE_EVERY = 2 the validation set is only checked after epochs 2 and 4, and after the last
@@ -449,7 +461,6 @@ def test_validates_every_n_epochs_and_after_the_last(small_road_network, few_epo
     # The best epoch can only be one of the checked epochs
     checked_epochs = [2, 4, 5]
     assert best_epoch == checked_epochs[training_spies["val_f1s"].index(max(training_spies["val_f1s"]))]
-
 
 # Checks that the returned predictions come from the best epoch, not the last one. On the small network the real
 # validation macro-F1 only goes up, so here evaluate is replaced by a stand-in that scores the epochs the other way
@@ -474,8 +485,11 @@ def test_predictions_come_from_the_best_epoch(small_road_network, monkeypatch):
     eval_scores = []
     real_model = train_module.GraphSAGE
 
-    def spy_model(*args):
-        model = real_model(*args)
+    # *args accepts positional arguments, while **kwargs accepts keyword arguments.
+    # Both are forwarded to the real model.
+    def spy_model(*args, **kwargs):
+        model = real_model(*args, **kwargs)
+    
         # A forward hook runs after every call of the model and gets its output
         model.register_forward_hook(
             lambda module, inputs, output: None if module.training else eval_scores.append(output.detach().clone()))
@@ -510,3 +524,8 @@ def test_history_has_one_row_per_epoch(small_road_network, few_epochs, training_
                                                         training_spies["val_f1s"][1], training_spies["val_f1s"][2]]
     # The loss is a plain number (the average over the groups), so it can be saved in the database
     assert all(isinstance(row["train_loss"], float) for row in history)
+
+def test_saved_settings_records_model_depth():
+    """Checks that the number of GraphSAGE layers is recorded correctly."""
+    assert train_module.saved_settings()["num_layers"] == 2
+    assert train_module.saved_settings(num_layers = 3)["num_layers"] == 3
