@@ -58,13 +58,15 @@ def prepare_data():
 
     return graph, train_mask, val_mask, test_mask, class_weights, labels
 
-def saved_settings():
-    """The settings saved with every GraphSAGE run in the database (model_run.hyperparameters), so a run can be
-    trained again with the same settings
+def saved_settings(*, num_layers = 2):
+    """
+    The settings saved with every GraphSAGE run in the database (model_run.hyperparameters), so a run can be
+    trained again with the same settings.
     """
     return {
         "epochs": config.EPOCHS,
         "hidden": sage_config.WORKING_SPACE,
+        "num_layers": num_layers,
         "dropout": sage_config.DROPOUT,
         "learning_rate": sage_config.LEARNING_RATE,
         "weight_decay": sage_config.WEIGHT_DECAY,
@@ -74,10 +76,11 @@ def saved_settings():
     }
 
 
-# The * means include_neighbour_labels and separate_coverage can only be given by name.
+# The * means include_neighbour_labels, separate_coverage and num_layers can only be given by name.
 def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, history=None, *,
-                    include_neighbour_labels=True, separate_coverage=False):
-    """Trains one GraphSAGE model with the given seed and returns its predictions for every segment, from the epoch with
+                    include_neighbour_labels=True, separate_coverage=False, num_layers=2):
+    """
+    Trains one GraphSAGE model with the given seed and returns its predictions for every segment, from the epoch with
     the best validation macro-F1. Returns predictions, best_epoch.
     The test set is not passed in, so it can never influence training or the choice of epoch.
     If history is a list, one row per epoch is added to it: {"epoch", "train_loss", "val_macro_f1"}. The run scripts
@@ -86,9 +89,10 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
     (the ablation study turns it off to see how much they help).
     separate_coverage controls whether the known neighbouring road-type distribution and known-label coverage
     are represented separately. It only applies when include_neighbour_labels is True.
+    num_layers controls the number of GraphSAGE convolutional layers, including the output layer (2 or 3).
     """
 
-    # The second layer outputs one class score for each road type, read from the class list so they stay in sync.
+    # The output layer produces one class score for each road type, read from the class list so they stay in sync.
     road_types = len(ROAD_CLASSES)
 
     # Keep at least 2 groups for the same training schedule across feature sets.
@@ -129,15 +133,18 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
     generator = torch.Generator().manual_seed(seed)
 
     # Hidden size, dropout, learning rate and weight decay come from the GraphSAGE config
-    # (src/ml/models/graphsage/graphsage_config.py)
-    model = GraphSAGE(road_features, sage_config.WORKING_SPACE, road_types, sage_config.DROPOUT).to(device)
+    # (src/ml/models/graphsage/graphsage_config.py).
+    # The number of layers determines whether an additional hidden layer is included.
+    model = GraphSAGE(road_features, sage_config.WORKING_SPACE, road_types, sage_config.DROPOUT, num_layers = num_layers).to(device)
+
     # Adam changes the model's weights to lower the loss
     optimizer = torch.optim.Adam(model.parameters(), lr=sage_config.LEARNING_RATE,
                                  weight_decay=sage_config.WEIGHT_DECAY)
 
     # Show what is being trained and with which settings
     print(f"Training GraphSAGE with seed {seed} on {describe_device(device)}")
-    print(f"GraphSAGE with {road_features} features, {sage_config.WORKING_SPACE} hidden units, "
+    print(f"GraphSAGE with {road_features} features, {num_layers} layers, "
+          f"{sage_config.WORKING_SPACE} hidden units, "
           f"dropout {sage_config.DROPOUT}, learning rate {sage_config.LEARNING_RATE}, "
           f"weight decay {sage_config.WEIGHT_DECAY}, {sage_config.GROUPS} groups")
 
