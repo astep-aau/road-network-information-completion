@@ -45,6 +45,12 @@ def ablation_case(request, monkeypatch, tmp_path):
     monkeypatch.setattr(model_config, "LEARNING_RATE", 0.003)
     monkeypatch.setattr(config, "CLASS_WEIGHT_POWER", 0.75)
 
+    # Verify that the GraphSAGE ablation retains its original architecture and
+    # neighbouring feature representation regardless of the current configuration.
+    if model == "graphsage":
+        monkeypatch.setattr(graphsage_config, "NUM_LAYERS", 3)
+        monkeypatch.setattr(graphsage_config, "SEPARATE_COVERAGE", True)
+
     # Create 24 artificial road segments without loading the Beijing dataset.
     # torch.arange() creates sequential values, and reshape() arranges them into rows and feature columns.
     # Distinct values let us check exactly which columns are selected, not just how many.
@@ -122,7 +128,8 @@ def test_ablation_evaluates_all_feature_sets(ablation_case, monkeypatch, tmp_pat
 
     # Replace real model training with a function that checks its inputs and returns artificial predictions.
     # The ablation study still uses the real evaluate() and summarize_runs() functions.
-    # **kwargs collects optional keyword arguments, including include_neighbour_labels for GraphSAGE.
+    # **kwargs collects optional keyword arguments, including include_neighbour_labels,
+    # separate_coverage and num_layers for GraphSAGE.
     def fake_train(feature_graph, training, validation, weights, used_labels, seed, **kwargs):
         # Each feature set must receive a separate graph dictionary with the same labels and partitions.
         # torch.equal() checks that two tensors contain the same values.
@@ -147,6 +154,7 @@ def test_ablation_evaluates_all_feature_sets(ablation_case, monkeypatch, tmp_pat
         # The remainder operator (%) keeps the indices within 0-7 and maps them to a different road category.
         # This makes all three evaluation metrics zero when none of the predictions are corrected.
         predictions = (graph["y"] + 4) % 8
+
         # Make only the validation predictions correct for seed 0, while seed 1 keeps all predictions incorrect.
         # This lets us detect whether training or test segments are accidentally included in evaluation.
         if seed == 0:
@@ -186,8 +194,15 @@ def test_ablation_evaluates_all_feature_sets(ablation_case, monkeypatch, tmp_pat
             list(range(4, 10)),
             list(range(10)),
         ]
+
+        # Every GraphSAGE feature set uses the original two-layer architecture
+        # and neighbouring road-type representation.
         expected_arguments = [
-            {"include_neighbour_labels": enabled}
+            {
+                "include_neighbour_labels": enabled,
+                "separate_coverage": False,
+                "num_layers": 2,
+            }
             for enabled in [False, False, True, True, False, True, True]
         ]
 
@@ -211,6 +226,11 @@ def test_ablation_evaluates_all_feature_sets(ablation_case, monkeypatch, tmp_pat
     assert torch.equal(graph["x"], original_features)
     assert current_settings(model_config) == original_settings
 
+    # The explicit training arguments must not modify the GraphSAGE configuration.
+    if model == "graphsage":
+        assert graphsage_config.NUM_LAYERS == 3
+        assert graphsage_config.SEPARATE_COVERAGE is True
+
     # Read the generated CSV file using csv.DictReader().
     # DictReader() converts each row into a dictionary where the keys are column names and the values are strings.
     results_file = tmp_path / "artifacts" / f"{model}_ablation_study.csv"
@@ -233,9 +253,13 @@ def test_ablation_evaluates_all_feature_sets(ablation_case, monkeypatch, tmp_pat
     # Check that each CSV row contains the correct hyperparameters, experimental settings, and evaluation results.
     for row in rows:
         # items() provides each hyperparameter name and value.
-        # float() converts the CSV value from a string into a number for comparison.
+        # Boolean settings are stored as "True" or "False", while numerical settings
+        # can be converted from strings into numbers using float().
         for name, value in hyperparameters.items():
-            assert float(row[name]) == value
+            if isinstance(value, bool):
+                assert row[name] == str(value)
+            else:
+                assert float(row[name]) == value
 
         # Verify the recorded seeds, selected epochs, and individual validation macro-F1 scores.
         assert row["model_seeds"] == "0 1"
@@ -256,8 +280,11 @@ def test_ablation_evaluates_all_feature_sets(ablation_case, monkeypatch, tmp_pat
             assert float(row[f"{metric}_mean"]) == pytest.approx(0.5)
             assert float(row[f"{metric}_std"]) == pytest.approx(0.7071067812)
 
-        # GraphSAGE must also record its fixed weight decay, number of groups, and validation frequency.
+        # GraphSAGE must also record its fixed architecture, neighbouring feature
+        # representation, weight decay, number of groups, and validation frequency.
         if model == "graphsage":
+            assert int(row["num_layers"]) == 2
+            assert row["separate_coverage"] == "False"
             assert float(row["weight_decay"]) == graphsage_config.WEIGHT_DECAY
             assert int(row["groups"]) == graphsage_config.GROUPS
             assert int(row["validate_every"]) == graphsage_config.VALIDATE_EVERY
@@ -317,3 +344,4 @@ def test_ablation_rejects_unknown_model():
     # run_ablation() accepts "mlp" or "graphsage". An unsupported model name must raise ValueError.
     with pytest.raises(ValueError, match = "Unknown model"):
         ablation_module.run_ablation("unknown")
+        

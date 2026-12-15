@@ -4,9 +4,9 @@ Every feature set is trained with the same fixed settings, so a change in the sc
 Run it from the repo root: python -m src.ml.scripts.ablation_study
 """
 
+"""Imports"""
 import csv
 from pathlib import Path
-
 from src.ml import config
 from src.ml.data.road_graph_builder import ROAD_CLASSES
 from src.ml.evaluation import evaluate, summarize_runs
@@ -28,12 +28,16 @@ MLP_HYPERPARAMETERS = {
 }
 
 # Select the GraphSAGE hyperparameters to use for all feature sets.
-# Read from the GraphSAGE config, so the ablation always uses the same settings as the other GraphSAGE runs.
+# Read the tuned hyperparameters from the GraphSAGE config, but retain
+# the original architecture and neighbouring road-type representation
+# used during the Sprint 4 ablation study.
 GRAPHSAGE_HYPERPARAMETERS = {
     "working_space": graphsage_config.WORKING_SPACE,
     "dropout": graphsage_config.DROPOUT,
     "learning_rate": graphsage_config.LEARNING_RATE,
     "class_weight_power": config.CLASS_WEIGHT_POWER,
+    "num_layers": 2,
+    "separate_coverage": False,
 }
 
 # Feature columns: original features (0-3), trajectory features (4-9),
@@ -151,6 +155,8 @@ def run_ablation(model):
                     predictions, best_epoch = train_graphsage(
                         feature_graph, train_mask, val_mask, class_weights, labels, seed,
                         include_neighbour_labels = include_neighbour_labels,
+                        separate_coverage = hyperparameters["separate_coverage"],
+                        num_layers = hyperparameters["num_layers"],
                     )
 
                 # Evaluate the model using only the validation segments.

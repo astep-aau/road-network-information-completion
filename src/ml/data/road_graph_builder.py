@@ -248,17 +248,23 @@ def compute_traffic_features(segment, stats):
     return features
 
 
-def neighbour_label_shares(edge_index, y, known_mask, num_classes):
+def neighbour_label_shares(edge_index, y, known_mask, num_classes, *, separate_coverage = False):
     """
     Returns a tensor with one row per segment and one column per road type: the share of the segment's
     neighbours whose label is known (known_mask is True) and is that road type.
     E.g. if a segment has 4 neighbours and 2 of them are known residential segments, the residential column is 0.5.
-    A segment without neighbours gets all zeros. A segment's own label is never counted, because a segment is not
-    its own neighbour.
 
-    edge_index: The connections (2 rows: from, to). Every connection (a, b) means a is a neighbour of b.
-    y:          The label of every segment (-1 if it has none).
-    known_mask: True for the segments whose label may be used. Must only be True for segments with a label.
+    If separate_coverage is True, the road-type shares are instead calculated relative to the neighbours
+    with known labels, and an additional column represents the share of all neighbours with known labels.
+
+    A segment without known neighbours gets all zeros. A segment's own label is never counted,
+    because a segment is not its own neighbour.
+
+    edge_index:        The connections (2 rows: from, to). Every connection (a, b) means a is a neighbour of b.
+    y:                 The label of every segment (-1 if it has none).
+    known_mask:        True for the segments whose label may be used. Must only be True for segments with a label.
+    num_classes:       The number of road-type classes.
+    separate_coverage: Whether to separate the known road-type distribution from known-label coverage.
     """
     num_segments = y.shape[0]
     sources = edge_index[0]
@@ -278,11 +284,28 @@ def neighbour_label_shares(edge_index, y, known_mask, num_classes):
     counts = torch.zeros(num_segments, num_classes, device=y.device)
     counts.index_add_(0, known_targets, one_hot)
 
-    # Divide by the number of neighbours (all of them, also the unknown ones). bincount counts how many
-    # connections go to each segment. clamp(min=1) avoids dividing by 0 for segments without neighbours.
-    degree = torch.bincount(targets, minlength=num_segments).float()
-    return counts / degree.clamp(min=1).unsqueeze(1)
+    # Count the number of neighbours (all of them, also the unknown ones).
+    degree = torch.bincount(targets, minlength = num_segments).float()
 
+    if separate_coverage:
+        # Sum the road-type counts to obtain the number of known neighbours for each segment.
+        known_counts = counts.sum(dim = 1, keepdim = True)
+
+        # Calculate the road-type distribution among neighbours with known labels.
+        # clamp(min = 1) avoids division by zero for segments without known neighbours.
+        shares = counts / known_counts.clamp(min = 1)
+
+        # Calculate the proportion of all neighbours whose road-type labels are known.
+        # unsqueeze(1) converts degree into a column vector for row-wise division.
+        coverage = known_counts / degree.clamp(min = 1).unsqueeze(1)
+
+        # Append known-label coverage as an additional feature column.
+        return torch.cat([shares, coverage], dim = 1)
+
+    # Divide by the number of neighbours (all of them, also the unknown ones).
+    # clamp(min = 1) avoids dividing by 0 for segments without neighbours.
+    # unsqueeze(1) converts degree into a column vector so each row is divided by its corresponding degree.
+    return counts / degree.clamp(min = 1).unsqueeze(1)
 
 def add_to_junction(segments_at_junction, junction, segment_index):
     """Adds a segment to the list of segments at a junction, creating the list if it does not exist yet."""

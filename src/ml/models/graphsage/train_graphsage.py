@@ -1,11 +1,10 @@
 # Prepares the data and trains GraphSAGE. Used by dev_run_graphsage.py (scored on the validation set during
 # development) and final_testrun_graphsage.py (scored on the test set once, at the end).
 
+"""Imports"""
 import copy
-
 import torch
 import torch.nn.functional as F
-
 from src.ml import config
 from src.ml.class_weights import compute_class_weights
 from src.ml.data.database_loader import load_segments
@@ -15,7 +14,6 @@ from src.ml.device import describe_device, get_device, graph_to_device
 from src.ml.evaluation import evaluate, labels_in_data
 from src.ml.models.graphsage import graphsage_config as sage_config
 from src.ml.models.graphsage.graphsage_model import GraphSAGE
-
 
 def prepare_data():
     """Everything that is the same for every training run: the graph, the split, the standardised features, the class
@@ -60,14 +58,25 @@ def prepare_data():
 
     return graph, train_mask, val_mask, test_mask, class_weights, labels
 
-
-def saved_settings():
-    """The settings saved with every GraphSAGE run in the database (model_run.hyperparameters), so a run can be
-    trained again with the same settings
+def saved_settings(*, separate_coverage = None, num_layers = None):
     """
+    The settings saved with every GraphSAGE run in the database
+    (model_run.hyperparameters), so a run can be trained again
+    with the same settings.
+    """
+
+    # Use the GraphSAGE configuration unless explicitly overridden.
+    if separate_coverage is None:
+        separate_coverage = sage_config.SEPARATE_COVERAGE
+
+    if num_layers is None:
+        num_layers = sage_config.NUM_LAYERS
+
     return {
         "epochs": config.EPOCHS,
         "hidden": sage_config.WORKING_SPACE,
+        "num_layers": num_layers,
+        "separate_coverage": separate_coverage,
         "dropout": sage_config.DROPOUT,
         "learning_rate": sage_config.LEARNING_RATE,
         "weight_decay": sage_config.WEIGHT_DECAY,
@@ -76,20 +85,30 @@ def saved_settings():
         "class_weight_power": config.CLASS_WEIGHT_POWER,
     }
 
-
-# The * means include_neighbour_labels can only be given by name: train_graphsage(..., include_neighbour_labels=False)
-def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, history=None, *,
-                    include_neighbour_labels=True):
-    """Trains one GraphSAGE model with the given seed and returns its predictions for every segment, from the epoch with
+# The * means include_neighbour_labels, separate_coverage and num_layers can only be given by name.
+def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, history = None, *,
+                    include_neighbour_labels = True, separate_coverage = None, num_layers = None):
+    """
+    Trains one GraphSAGE model with the given seed and returns its predictions for every segment, from the epoch with
     the best validation macro-F1. Returns predictions, best_epoch.
     The test set is not passed in, so it can never influence training or the choice of epoch.
     If history is a list, one row per epoch is added to it: {"epoch", "train_loss", "val_macro_f1"}. The run scripts
     save it in the database as the training curve. val_macro_f1 is None for the epochs that were not validated.
     include_neighbour_labels controls whether the neighbour label columns are added to the normal features
     (the ablation study turns it off to see how much they help).
+    separate_coverage controls whether the known neighbouring road-type distribution and known-label coverage
+    are represented separately. It only applies when include_neighbour_labels is True.
+    num_layers controls the number of GraphSAGE convolutional layers, including the output layer (2 or 3).
     """
 
-    # The second layer outputs one class score for each road type, read from the class list so they stay in sync.
+    # Use the GraphSAGE configuration unless explicitly overridden by an experiment.
+    if separate_coverage is None:
+        separate_coverage = sage_config.SEPARATE_COVERAGE
+
+    if num_layers is None:
+        num_layers = sage_config.NUM_LAYERS
+
+    # The output layer produces one class score for each road type, read from the class list so they stay in sync.
     road_types = len(ROAD_CLASSES)
 
     # Keep at least 2 groups for the same training schedule across feature sets.
@@ -110,12 +129,13 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
     # Start with the normal features selected for this run.
     full_x = graph["x"]
 
-    # If neighbour label features are included, append one column per road type.
+    # If neighbour label features are included, append one column per road type
+    # and an additional coverage column if separate_coverage is enabled.
     # For validation and prediction, the shares are calculated using ALL the training labels.
     if include_neighbour_labels:
         full_x = torch.cat([full_x, neighbour_label_shares(
-            graph["edge_index"], graph["y"], train_mask, road_types
-        )], dim=1)
+            graph["edge_index"], graph["y"], train_mask, road_types, separate_coverage = separate_coverage
+        )], dim = 1)
 
     # The number of features each road segment has, read from the data so it stays correct if features are added.
     road_features = full_x.shape[1]
@@ -129,15 +149,18 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
     generator = torch.Generator().manual_seed(seed)
 
     # Hidden size, dropout, learning rate and weight decay come from the GraphSAGE config
-    # (src/ml/models/graphsage/graphsage_config.py)
-    model = GraphSAGE(road_features, sage_config.WORKING_SPACE, road_types, sage_config.DROPOUT).to(device)
+    # (src/ml/models/graphsage/graphsage_config.py).
+    # The number of layers determines whether an additional hidden layer is included.
+    model = GraphSAGE(road_features, sage_config.WORKING_SPACE, road_types, sage_config.DROPOUT, num_layers = num_layers).to(device)
+
     # Adam changes the model's weights to lower the loss
     optimizer = torch.optim.Adam(model.parameters(), lr=sage_config.LEARNING_RATE,
                                  weight_decay=sage_config.WEIGHT_DECAY)
 
     # Show what is being trained and with which settings
     print(f"Training GraphSAGE with seed {seed} on {describe_device(device)}")
-    print(f"GraphSAGE with {road_features} features, {sage_config.WORKING_SPACE} hidden units, "
+    print(f"GraphSAGE with {road_features} features, {num_layers} layers, "
+          f"{sage_config.WORKING_SPACE} hidden units, "
           f"dropout {sage_config.DROPOUT}, learning rate {sage_config.LEARNING_RATE}, "
           f"weight decay {sage_config.WEIGHT_DECAY}, {sage_config.GROUPS} groups")
 
@@ -162,14 +185,14 @@ def train_graphsage(graph, train_mask, val_mask, class_weights, labels, seed, hi
             x = graph["x"]
 
             # Hide the labels of this group when neighbour label features are included.
-            # The shares use the other training labels only, preventing a segment from seeing its own label
-            # through its neighbours.
+            # Both the road-type shares and the optional coverage feature use the other training labels only,
+            # preventing a segment from seeing its own label through its neighbours.
             if include_neighbour_labels:
                 known = train_mask.clone()
                 known[group] = False
                 x = torch.cat([x, neighbour_label_shares(
-                    graph["edge_index"], graph["y"], known, road_types
-                )], dim=1)
+                    graph["edge_index"], graph["y"], known, road_types, separate_coverage = separate_coverage
+                )], dim = 1)
 
             # Clear the gradients from the previous step. PyTorch adds new gradients to the old ones, so without this
             # every step would also include the directions of all earlier steps.

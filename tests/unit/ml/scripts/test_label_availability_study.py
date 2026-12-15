@@ -6,6 +6,7 @@ import torch
 from src.ml import config
 from src.ml.scripts import label_availability_study as study_module
 from src.ml.data.road_graph_builder import ROAD_CLASSES
+from src.ml.models.graphsage import graphsage_config as sage_config
 
 # Check that training subsets are stratified, reproducible, nested and restricted to the original training set.
 def test_create_training_subset(monkeypatch):
@@ -127,6 +128,11 @@ def test_label_availability_study(known_validation_count, monkeypatch, tmp_path)
     monkeypatch.setattr(config, "MODEL_SEEDS", [0, 1])
     monkeypatch.setattr(config, "CLASS_WEIGHT_POWER", 0.0)
 
+    # Verify that the study retains its original architecture and neighbouring
+    # feature representation regardless of the current GraphSAGE configuration.
+    monkeypatch.setattr(sage_config, "NUM_LAYERS", 3)
+    monkeypatch.setattr(sage_config, "SEPARATE_COVERAGE", True)
+
     # Create 160 labelled segments with all eight road types, plus one segment without a usable label.
     # Each class has 12 training, 4 validation and 4 test segments.
     y = torch.cat([torch.arange(8).repeat(20), torch.tensor([-1])])
@@ -161,6 +167,14 @@ def test_label_availability_study(known_validation_count, monkeypatch, tmp_path)
     original_val_mask = val_mask.clone()
     original_test_mask = test_mask.clone()
     original_settings = study_module.saved_settings()
+
+    # Define the expected experimental settings independently of the study's configuration.
+    # The study uses the current hyperparameters but retains the original architecture and feature representation.
+    expected_settings = {
+        **original_settings,
+        "num_layers": 2,
+        "separate_coverage": False,
+    }
 
     # Record calls to verify that loading and splitting happen once,
     # while standardization and class weights use each reduced training mask.
@@ -222,12 +236,17 @@ def test_label_availability_study(known_validation_count, monkeypatch, tmp_path)
         # Verify that standardization was performed using the same training mask passed to GraphSAGE.
         assert torch.equal(training, standardize_calls[-1])
 
-        # Verify the expected class weights, evaluation labels and neighbouring label configuration.
+        # Verify the expected class weights, evaluation labels, neighbouring label
+        # configuration and original two-layer architecture.
         assert torch.equal(weights, torch.ones(8))
         assert labels == list(range(8))
-        assert kwargs == {"include_neighbour_labels": True}
+        assert kwargs == {
+            "include_neighbour_labels": True,
+            "separate_coverage": False,
+            "num_layers": 2,
+        }
 
-        # Verify that the experimental settings remain unchanged across all training runs.
+        # Verify that the global GraphSAGE configuration remains unchanged across all training runs.
         assert study_module.saved_settings() == original_settings
 
         # Record the training mask and model seed for comparison after the experiment finishes.
@@ -288,7 +307,7 @@ def test_label_availability_study(known_validation_count, monkeypatch, tmp_path)
             assert torch.equal(used_mask, training)
             assert used_seed == seed
 
-    # Ensure that the original dataset partitions and experimental settings were not modified.
+    # Ensure that the original dataset partitions and global GraphSAGE configuration were not modified.
     assert torch.equal(train_mask, original_train_mask)
     assert torch.equal(val_mask, original_val_mask)
     assert torch.equal(test_mask, original_test_mask)
@@ -357,8 +376,13 @@ def test_label_availability_study(known_validation_count, monkeypatch, tmp_path)
         assert float(row["val_share"]) == 0.2
 
         # Verify that all GraphSAGE hyperparameters were recorded correctly.
-        for name, value in original_settings.items():
-            assert float(row[name]) == value
+        # Boolean settings are stored as strings, while numerical settings
+        # can be converted into numbers using float().
+        for name, value in expected_settings.items():
+            if isinstance(value, bool):
+                assert row[name] == str(value)
+            else:
+                assert float(row[name]) == value
 
         # Every nonempty subset contains the same number of segments from each road type.
         # Verify that the support of each road type is recorded correctly.
@@ -380,3 +404,4 @@ def test_label_availability_study(known_validation_count, monkeypatch, tmp_path)
                 assert float(row[f"{metric}_mean"]) == pytest.approx(score / 2)
                 assert float(row[f"{metric}_std"]) == pytest.approx(score / (2 ** 0.5))
                 assert row[f"{metric}_by_seed"] == f"{score:.4f} 0.0000"
+                

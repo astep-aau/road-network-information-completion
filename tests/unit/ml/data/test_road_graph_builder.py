@@ -483,3 +483,63 @@ def test_hidden_label_is_not_counted(segments):
     shares = neighbour_label_shares(builder.edge_index, builder.y, known, len(ROAD_CLASSES))
 
     assert shares[3].tolist() == [0.0] * len(ROAD_CLASSES)
+
+def test_neighbour_label_shares_with_separate_coverage(segments):
+    """Road-type shares are calculated among known neighbours, with coverage in a separate column."""
+    builder = RoadGraphBuilder(segments)
+    known = torch.tensor([True, True, True, False])
+
+    shares = neighbour_label_shares(
+        builder.edge_index, builder.y, known, len(ROAD_CLASSES),
+        separate_coverage = True
+    )
+
+    primary = ROAD_CLASSES.index("primary")
+    residential = ROAD_CLASSES.index("residential")
+
+    # Eight road-type features and one coverage feature per segment.
+    assert shares.shape == (4, len(ROAD_CLASSES) + 1)
+
+    # Segment 2 has two known primary neighbours and one unknown neighbour.
+    assert shares[2, primary].item() == 1.0
+    assert shares[2, -1].item() == pytest.approx(2 / 3)
+
+    # Segment 0 has one primary and one residential neighbour, both known.
+    assert shares[0, primary].item() == 0.5
+    assert shares[0, residential].item() == 0.5
+    assert shares[0, -1].item() == 1.0
+
+def test_separate_coverage_excludes_hidden_labels(segments):
+    """Hidden labels must not contribute to road-type shares or known-label coverage."""
+    builder = RoadGraphBuilder(segments)
+    known = torch.tensor([True, True, False, False])
+
+    shares = neighbour_label_shares(
+        builder.edge_index, builder.y, known, len(ROAD_CLASSES),
+        separate_coverage = True
+    )
+
+    primary = ROAD_CLASSES.index("primary")
+    residential = ROAD_CLASSES.index("residential")
+
+    # Segment 0 has one known primary neighbour and one hidden residential neighbour.
+    assert shares[0, primary].item() == 1.0
+    assert shares[0, residential].item() == 0.0
+    assert shares[0, -1].item() == 0.5
+
+    # Segment 3's only neighbour is hidden, so all features must be zero.
+    assert shares[3].tolist() == [0.0] * (len(ROAD_CLASSES) + 1)
+
+def test_separate_coverage_without_neighbours():
+    """A segment without neighbours receives zero road-type shares and zero coverage."""
+    seg = Segment(edge_ids=[1], u=1, v=2, points=[A, B], label="primary")
+    builder = RoadGraphBuilder([seg])
+    known = torch.tensor([True])
+
+    shares = neighbour_label_shares(
+        builder.edge_index, builder.y, known, len(ROAD_CLASSES),
+        separate_coverage = True
+    )
+
+    assert shares.shape == (1, len(ROAD_CLASSES) + 1)
+    assert shares[0].tolist() == [0.0] * (len(ROAD_CLASSES) + 1)
